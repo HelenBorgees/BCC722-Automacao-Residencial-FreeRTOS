@@ -8,9 +8,9 @@
 #include <freertos/queue.h>
 
 // BCC722 • ESP32 Dev Module • Arduino-ESP32 3.3.12
-constexpr int BOTAO=26, BOTAO_CHUVA=27, SERVO=19, AMARELO=18, AZUL=21, VERMELHO=23;
+constexpr int BOTAO=26, BOTAO_CHUVA=27, SERVO=25, AMARELO=18, AZUL=21, VERMELHO=23;
 constexpr bool LEDS_FISICOS=true;
-constexpr int FECHADA_US=600, ABERTA_US=2400, GAS_MAX=2048, LIMIAR_LDR=1800;
+constexpr int FECHADA_US=1000, ABERTA_US=2000, GAS_MAX=2048, LIMIAR_LDR=1800;
 constexpr bool ESCURO_BAIXO=true;
 constexpr unsigned CAP=1200, PRAZO_US=20000;
 enum { ABERTA=1, LUZ=2, ALARME=4, OBSTACULO=8, CHUVA=16, GAS_RUIM=32, LDR_RUIM=64 };
@@ -139,16 +139,33 @@ void iluminacao(void*){
     }
 }
 void decidir(Evento &v,uint8_t anterior,bool baixo){
+    // Lembra a posição de antes do alarme de gás para voltar a ela depois.
+    static bool gasAtivo=false, abertaAntesGas=false;
+    static int8_t retorno=-1; // -1 nenhum, 0 fechar, 1 abrir
     v.anterior=anterior;
-    // Abertura de proteção > fechamento por chuva > comando manual > retenção.
-    bool chove=(v.estado&CHUVA)!=0;
-    bool fechar=chove || v.pedido==FECHAR || (anterior==255 && v.pedido!=ABRIR);
-    v.motivo=(v.estado&ALARME)?1:(v.estado&GAS_RUIM)?2:(v.estado&OBSTACULO)?3:
-        (baixo && fechar)?4:chove?5:0;
+    // Gás > obstáculo (só impede fechar) > chuva > comando manual > retenção.
+    const bool chove=(v.estado&CHUVA)!=0;
+    const bool eraAberta=anterior!=255 && (anterior&ABERTA);
+    const bool gas=(v.estado&(ALARME|GAS_RUIM))!=0;
+    const bool obst=(v.estado&OBSTACULO) || baixo;
+    if(gas){
+        if(!gasAtivo){gasAtivo=true;abertaAntesGas=eraAberta;}
+        if(v.pedido)abertaAntesGas=v.pedido==ABRIR; // pedido durante o gás vale depois
+        retorno=-1;
+    }else{
+        if(gasAtivo){gasAtivo=false;retorno=abertaAntesGas;}
+        if(v.pedido)retorno=-1;
+    }
+    const bool manter=!v.pedido && (retorno>=0?retorno==1:eraAberta);
+    bool abrir=gas || (!chove && (v.pedido==ABRIR || manter));
+    // Obstáculo só atua quando a janela iria fechar (aberta ou posição desconhecida).
+    const bool segura=obst && !abrir && (anterior==255 || eraAberta);
+    if(segura)abrir=true;
+    v.motivo=(v.estado&ALARME)?1:(v.estado&GAS_RUIM)?2:segura?((v.estado&OBSTACULO)?3:4):chove?5:0;
     bool protecao=v.motivo>=1 && v.motivo<=4;
-    bool manter=anterior!=255 && (anterior&ABERTA) && !v.pedido;
-    if(protecao || (!chove && (v.pedido==ABRIR || manter)))v.estado|=ABERTA;
+    if(abrir)v.estado|=ABERTA;
     bool aberta=(v.estado&ABERTA)!=0;
+    if(retorno>=0 && aberta==(retorno==1))retorno=-1;
     v.resultado=!v.pedido?0:((v.pedido==ABRIR)==aberta?1:2);
     v.tarefa=protecao?(v.motivo<=2?1:2):(!chove && !v.pedido && (anterior^v.estado)==LUZ?4:3);
     v.prioridade=v.tarefa==1?4:v.tarefa==2?3:2;
@@ -156,7 +173,10 @@ void decidir(Evento &v,uint8_t anterior,bool baixo){
 void janela(void*){
     Evento v;
     uint8_t anterior=255;
+    // Apenas esta tarefa escreve no LEDC. O hardware repete o pulso a 50 Hz.
     bool pwm=ledcAttach(SERVO,50,16);
+    Serial.printf("[servo] GPIO%d ledcAttach=%d\n",SERVO,int(pwm));
+    uint32_t aplicado=0, avisado=0;
     for(;;){
         xQueueReceive(fila[QJANELA],&v,portMAX_DELAY);
         decidir(v,anterior,digitalRead(BOTAO)==LOW);
@@ -166,8 +186,22 @@ void janela(void*){
             digitalWrite(AZUL,(v.estado&ABERTA)?HIGH:LOW);
             digitalWrite(VERMELHO,(v.estado&ALARME)?HIGH:LOW);
         }
-        uint32_t us=(v.estado&ABERTA)?ABERTA_US:FECHADA_US;
-        v.pwm=pwm && ledcWrite(SERVO,(us*65536UL+10000)/20000);
+        const uint32_t alvo=(v.estado&ABERTA)?ABERTA_US:FECHADA_US;
+        // Correção 1: se o LEDC não foi ativado, tenta de novo a cada evento.
+        if(!pwm){
+            pwm=ledcAttach(SERVO,50,16);
+            if(pwm)Serial.printf("[servo] GPIO%d ledcAttach=1 (nova tentativa)\n",SERVO);
+        }
+        // Correção 2: reescreve o duty em todo evento, como no original,
+        // para recuperar o sinal caso uma escrita anterior tenha se perdido.
+        aplicado=(pwm && ledcWrite(SERVO,(alvo*65536UL+10000)/20000))?alvo:0;
+        // Correção 3: avisa no serial só quando o pulso comandado muda.
+        if(aplicado!=avisado){
+            avisado=aplicado;
+            Serial.printf("[servo] pulso=%lu us estado=%u motivo=%s\n",(unsigned long)aplicado,v.estado,motivos[v.motivo]);
+        }
+        // Só confirma o alvo do aplicativo quando o pulso corresponde a ele.
+        v.pwm=(aplicado==alvo);
         v.emissao=micros()-v.inicio;
         anterior=v.estado;
         portENTER_CRITICAL(&trava);
@@ -222,7 +256,7 @@ function render(d){
  set('atuacao',!on?'Sem confirmação':d.pwm?(s&1?'PWM aplicado para abrir':'PWM aplicado para fechar'):'PWM não aplicado');
  set('chuva',!on?na:s&16?'CHUVA DETECTADA':'SEM CHUVA');
  set('p27',on && (d.raw[3]&8)?(s&16?'LOW · pressionado':'HIGH · solto'):na);
- set('nota',!on?'Estados indisponíveis ou desatualizados.':(s&44 || d.motivo===4)?(s&16?'Chuva · fechamento suspenso por proteção.':'Fechamento bloqueado por proteção.'):(s&16?'Fechamento automático por chuva. Abertura manual bloqueada.':''));
+ set('nota',!on?'Estados indisponíveis ou desatualizados.':(s&36 || d.motivo===3 || d.motivo===4)?(s&16?'Chuva · fechamento suspenso por proteção.':'Fechamento bloqueado por proteção.'):(s&16?'Fechamento automático por chuva. Abertura manual bloqueada.':''));
  set('manual',on && d.acao?'Último pedido · '+d.manual+' · '+['','Aguardando resposta','Pedido bloqueado','Autorizado, PWM aplicado','Autorizado, falha no PWM','Sem confirmação'][d.acao]:'');
  ['ldr','pot'].forEach((id,i)=>set(id,d.raw && d.raw[3]&(1<<i)?d.raw[i]:na));
  set('botao',d.raw && (d.raw[3]&4)?(d.raw[2]?'LOW · pressionado':'HIGH · solto'):na);

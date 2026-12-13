@@ -26,7 +26,7 @@ function render(d){
  set('atuacao',!on?'Sem confirmação':d.pwm?(s&1?'PWM aplicado para abrir':'PWM aplicado para fechar'):'PWM não aplicado');
  set('chuva',!on?na:s&16?'CHUVA DETECTADA':'SEM CHUVA');
  set('p27',on && (d.raw[3]&8)?(s&16?'LOW · pressionado':'HIGH · solto'):na);
- set('nota',!on?'Estados indisponíveis ou desatualizados.':(s&44 || d.motivo===4)?(s&16?'Chuva · fechamento suspenso por proteção.':'Fechamento bloqueado por proteção.'):(s&16?'Fechamento automático por chuva. Abertura manual bloqueada.':''));
+ set('nota',!on?'Estados indisponíveis ou desatualizados.':(s&36 || d.motivo===3 || d.motivo===4)?(s&16?'Chuva · fechamento suspenso por proteção.':'Fechamento bloqueado por proteção.'):(s&16?'Fechamento automático por chuva. Abertura manual bloqueada.':''));
  set('manual',on && d.acao?'Último pedido · '+d.manual+' · '+['','Aguardando resposta','Pedido bloqueado','Autorizado, PWM aplicado','Autorizado, falha no PWM','Sem confirmação'][d.acao]:'');
  ['ldr','pot'].forEach((id,i)=>set(id,d.raw && d.raw[3]&(1<<i)?d.raw[i]:na));
  set('botao',d.raw && (d.raw[3]&4)?(d.raw[2]?'LOW · pressionado':'HIGH · solto'):na);
