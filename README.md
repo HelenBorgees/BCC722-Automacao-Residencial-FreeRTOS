@@ -15,6 +15,8 @@ O protótipo controla a abertura de uma janela e a iluminação de uma maquete. 
 <tr><td><img src="hardware/fotos/ldr.jpg" alt="LDR conectado na protoboard"><br>LDR do circuito de iluminação</td></tr>
 </table>
 
+As fotos mostram a montagem anterior. Consulte a tabela para ligar o servo no GPIO25.
+
 **Professor** — Racyus Delano Garcia Pacífico
 
 **Integrantes**
@@ -51,13 +53,13 @@ As cinco últimas tarefas aguardam mensagens. O orçamento de **20 ms** se aplic
 | 26 | Botão de obstáculo | Contato ao GND e pull-up de 10 kΩ a 3,3 V |
 | 27 | Botão de chuva | Mesmo circuito, com resistor próprio |
 | 18, 21, 23 | LEDs amarelo, azul e vermelho | Um resistor de 330 Ω por LED, cátodos ao GND |
-| 19 | Servo SG90 | Sinal PWM, fonte externa de 5 V e GND comum |
+| 25 | Servo SG90 | Sinal PWM, fonte externa de 5 V e GND comum |
 
 Cada canal analógico usa a média de 16 conversões de 12 bits. O circuito assume que o valor do LDR diminui no escuro. Confira as [ligações completas](hardware/pinagem.md) antes de energizar.
 
-1. **Gás e obstáculo** solicitam abertura e impedem o fechamento. Gás acima de 2048 acende o vermelho. Falha do ADC de gás também força abertura. O botão de obstáculo é ativo em LOW.
-2. **Chuva** fecha a janela se as proteções permitirem. Manter o botão pressionado representa chuva contínua. Se surgir obstáculo, a janela abre e só volta a fechar se ainda chover quando o obstáculo desaparecer.
-3. **Comandos manuais** são atendidos quando compatíveis com as regras anteriores. Um pedido bloqueado não é repetido. Sem evento novo, conserva-se o último alvo. A posição inicial sem proteção é fechada.
+1. **Gás** acima de 2048 acende o LED vermelho e força abertura. Falha do ADC de gás também força abertura. Na normalização, o alvo volta à posição anterior ao alarme ou ao último pedido feito durante o alarme, sujeito às proteções.
+2. **Obstáculo** impede fechar uma janela aberta ou de posição inicial desconhecida. Não abre uma janela já fechada. **Chuva** solicita fechamento enquanto o botão estiver pressionado. Se houver obstáculo, o fechamento aguarda a liberação enquanto chover.
+3. **Pedidos manuais** valem quando compatíveis. Sem proteção ou pedido, o controlador mantém o alvo, salvo retorno pendente após gás. Na primeira decisão sem estímulos, o alvo é fechado.
 4. **Iluminação** é independente. O amarelo acende abaixo de 1800 no LDR. O azul representa o comando de abertura.
 
 ## Compilar, gravar e executar
@@ -65,7 +67,7 @@ Cada canal analógico usa a média de 16 conversões de 12 bits. O circuito assu
 1. Baixe o ZIP em **Code → Download ZIP** ou clone este repositório. Mantenha o mecanismo livre durante a inicialização. O SG90 pode se mover no primeiro ciclo.
 2. Na Arduino IDE 2, instale **esp32 by Espressif Systems 3.3.12** pelo gerenciador de placas e selecione **ESP32 Dev Module**. A montagem usa ESP32 clássico, flash de 4 MB, DIO a 80 MHz e partição padrão. O pacote fornece WiFi, WebServer, ADC oneshot, LEDC e o FreeRTOS. Não é preciso instalar uma biblioteca de servo.
 3. Em `firmware/JanelaESP32/`, copie [credenciais.exemplo.h](firmware/JanelaESP32/credenciais.exemplo.h) para `credenciais.h`. Preencha as quatro strings entre aspas. Escolha um nome para a rede em `REDE_NOME`, senha de 8 a 63 caracteres ASCII em `REDE_SENHA` e dados exclusivos de acesso em `IHM_USUARIO` e `IHM_SENHA`. O Git ignora o arquivo local. Não envie esse arquivo ou o binário compilado para o repositório.
-4. Abra `firmware/JanelaESP32/JanelaESP32.ino`, conecte a placa por USB e selecione a porta correspondente. Clique em **Verificar** e depois em **Carregar**. O monitor serial a 115200 bit/s mostra os valores da aquisição e a tentativa de atuação.
+4. Abra `firmware/JanelaESP32/JanelaESP32.ino`, conecte a placa por USB e selecione a porta correspondente. Clique em **Verificar** e depois em **Carregar**. O monitor serial a 115200 bit/s mostra os valores da aquisição e a tentativa de atuação. As linhas `[servo]` informam o resultado da configuração LEDC e as mudanças de pulso, com estado e motivo. O monitor não mede o sinal elétrico.
 5. Conecte o celular à rede configurada e mantenha a conexão mesmo sem acesso à internet. Acesse **http://192.168.4.1** e informe o usuário e a senha definidos no cabeçalho local. Use apenas uma rede de bancada confiável. O HTTP Basic não oferece criptografia de transporte.
 6. Em **Diagnóstico**, verifique os dois canais ADC e os botões. Em **Controle**, experimente abrir, pressionar o botão de obstáculo e solicitar fechamento. Confira o bloqueio e, após soltar o botão, tente fechar novamente.
 
@@ -75,19 +77,21 @@ A cópia pública isola as credenciais e atualiza o título da página. O contro
 
 Na aba **Histórico**, selecione **Iniciar**, aplique os estímulos desejados, use **Encerrar** e depois **Baixar CSV**. O ensaio seguinte apaga a captura anterior. A RAM preserva os últimos 1.200 ciclos até reiniciar. Exporte o arquivo antes de desligar.
 
-O [CSV original](experimentos/dados_brutos/janela_esp32.csv) cobre **1.123 ciclos consecutivos** do evento 1465 ao 2587. O intervalo entre os registros extremos foi de 111,970 s. A medição começa antes das conversões ADC e termina após a tentativa de escrita do PWM, incluindo filas e decisões.
+O [CSV do ensaio de 13/12/2026](experimentos/dados_brutos/janela_esp32.csv) preserva os eventos 513 a 1712. O tempo medido começa antes das conversões ADC e termina após a tentativa de atuação e o diagnóstico serial da tarefa Janela.
 
-| Grandeza | Resultado neste ensaio |
+| Medida | Resultado |
 |---|---:|
-| Tempo mínimo / mediana / máximo | 1.345 / 1.354 / 1.758 µs |
-| Tempo médio | 1.382,23 µs |
-| Ciclos acima de 20.000 µs | 0 de 1.123 |
-| Registros descartados / sobrescritos | 0 / 0 |
-| Pedidos manuais autorizados / bloqueados | 3 / 1 |
+| Ciclos gravados / preservados | 1.312 / 1.200 |
+| Intervalo preservado | 119,000 s |
+| Mínimo / mediana / média / máximo | 1,346 / 1,352 / 1,460 / 30,197 ms |
+| Acima de 20 ms | 3 de 1.200 (0,25%) |
+| Descartados na fila / sobrescritos | 0 / 112 |
+| Pedidos autorizados / bloqueados | 6 / 4 |
+| Entradas válidas / PWM correspondente ao alvo | 1.200 / 1.200 |
 
-![Tempo por ciclo e estados de controle extraídos do CSV](experimentos/graficos/ensaio.svg)
+![Duração dos ciclos e estados. Pontos vermelhos marcam violações](experimentos/graficos/ensaio.svg)
 
-O evento **1999** registra um pedido de fechamento bloqueado por obstáculo. O evento **2293** registra fechamento por chuva. No evento **2487**, a média do potenciômetro chegou a 2076 e o controlador comandou abertura e alarme. Consulte o [dicionário das 30 colunas](documentacao/csv.md) e as [notas do ensaio](documentacao/ensaio.md).
+O obstáculo bloqueou os fechamentos 671, 695 e 1349. A chuva bloqueou a abertura 933. No evento 1355, a liberação do obstáculo permitiu fechar sob chuva. O gás provocou abertura em 1519 e o alvo voltou a fechado em 1546. Consulte o [dicionário do CSV](documentacao/csv.md) e a [análise por evento](documentacao/ensaio.md).
 
 Para verificar o arquivo e reproduzir o gráfico, execute na raiz com Python 3.9 ou posterior, sem instalar pacotes adicionais.
 
@@ -97,10 +101,10 @@ python experimentos/analisar.py
 
 ## Limites e próximos ensaios
 
-O botão de obstáculo e o potenciômetro são estímulos de bancada. Não há medição de concentração química ou posição do eixo. A confirmação do PWM indica que a API aceitou o comando. O tempo do deslocamento do servo, a latência do navegador e a espera anterior à aquisição ficam fora da medição. Um único ensaio sem violações observadas não garante todos os prazos possíveis.
+Nos eventos 826, 853 e 1338, o ciclo excedeu 20 ms. A parcela entre decisão e saída concentrou os atrasos. A causa permanece desconhecida. O CSV não mede a duração do movimento, a latência do navegador ou a espera anterior à aquisição. O potenciômetro representa gás sem medir concentração química.
 
-Os próximos ensaios devem registrar chuva simultânea com gás ou obstáculo, comparar cargas de rede e medir o movimento do eixo com referência externa. O [histórico de evolução](documentacao/evolucao.md) explica a migração para a ESP32 e separa os testes anteriores.
+Falta avaliar gás e chuva simultâneos, obstáculo com a janela fechada, pedidos durante o alarme e jitter das ativações. Consulte a [evolução do protótipo](documentacao/evolucao.md).
 
 ## Artigo e vídeo
 
-[Espaço do artigo e da demonstração](artigo/README.md). Os links públicos definitivos ainda não estão disponíveis.
+[Relatório em PDF](artigo/relatorio/relatorio.pdf) · [Fontes e reprodução](artigo/README.md). O vídeo ainda não tem link público informado.

@@ -8,5 +8,5 @@
 <g fill="#fff"><rect x="18" y="43" width="225" height="189" rx="12"/><rect x="796" y="43" width="226" height="189" rx="12"/><rect x="796" y="262" width="226" height="93" rx="12"/></g>
 <g fill="#17383d" font-size="16"><g font-weight="bold" fill="#116b65"><text x="36" y="74">ENTRADAS</text><text x="815" y="74">SAÍDAS</text><text x="815" y="292">IHM WEB</text></g>
 <text x="36" y="108">34   ·   LDR</text><text x="36" y="140">32   ·   Potenciômetro</text><text x="36" y="172">26   ·   Obstáculo</text><text x="36" y="204">27   ·   Chuva</text>
-<text x="815" y="108">19   ·   Servo SG90</text><text x="815" y="140">18   ·   Luz</text><text x="815" y="172">21   ·   Abertura</text><text x="815" y="204">23   ·   Alarme</text><text x="815" y="322">Navegador via Wi-Fi</text></g>
+<text x="815" y="108">25   ·   Servo SG90</text><text x="815" y="140">18   ·   Luz</text><text x="815" y="172">21   ·   Abertura</text><text x="815" y="204">23   ·   Alarme</text><text x="815" y="322">Navegador via Wi-Fi</text></g>
 <g stroke="#387c7b" stroke-width="3" marker-end="url(#a)"><path d="M243 105H290"/><path d="M747 124H793"/><path d="M750 304H793" marker-start="url(#a)"/></g></svg>

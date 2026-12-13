@@ -50,20 +50,21 @@ A estrutura global dados contém a última amostra publicada, pedido pendente, e
 
 ### Arbitragem e atuação
 
-A função decidir, aplica a primeira condição dominante. Outros bits de estado permanecem disponíveis mesmo quando não determinam o motivo.
+A função `decidir()` calcula o alvo e aplica o veto de fechamento antes de publicar o comando.
 
-| Precedência | Condição | Posição comandada e interpretação |
-|---:|---|---|
-| 1 | Alarme de gás ou erro do canal de gás | Aberta. Fechar fica bloqueado, mesmo com chuva. |
-| 2 | Obstáculo estável | Aberta. Fechar fica bloqueado. |
-| 3 | GPIO26 em LOW na releitura, havendo chuva, pedido de fechar ou primeira decisão sem pedido de abrir | Aberta. A releitura pode antecipar a proteção antes da confirmação pelo debounce. O motivo pode ser botao_em_transicao com o bit de obstáculo ainda apagado. |
-| 4 | Chuva sem proteção superior | Fechada. Bloqueia abrir manualmente. Se uma proteção desaparecer enquanto continua chovendo, volta a fechar. |
-| 5 | Pedido manual sem conflito | Abre ou fecha conforme solicitado. |
-| 6 | Nenhuma condição anterior | Conserva o alvo anterior. No primeiro ciclo, sem proteção, chuva ou pedido, parte fechada. |
+| Prioridade | Condição | Decisão |
+|---|---|---|
+| 1 | Gás acima de 2048 ou ADC de gás inválido | Abre mesmo com chuva. O alarme por limiar liga o vermelho. |
+| 2 | Obstáculo estável ou GPIO26 em LOW, com fechamento previsto e posição aberta ou desconhecida | Mantém aberta ou solicita abertura na partida. Uma janela fechada permanece fechada. |
+| 3 | Chuva | Fecha enquanto houver chuva e nenhuma proteção impedir. |
+| 4 | Pedido manual | Aplica o pedido compatível com as condições anteriores. |
+| 5 | Retorno pendente ou retenção | Recupera o alvo salvo após gás ou mantém a posição comandada. Na partida sem estímulos, fecha. |
 
-O resultado de um pedido é autorizado se coincidir com o alvo decidido. Abrir durante alarme pode ser autorizado e fechar durante chuva também. Um pedido bloqueado não é repetido posteriormente. Liberar o botão de obstáculo ou normalizar o gás, sem chuva, não fecha por si só a janela. A chuva é indicada pelo botão mantido pressionado.
+No início do alarme o controlador guarda a posição comandada. O último pedido recebido durante o alarme substitui esse valor, mesmo que o movimento imediato tenha sido bloqueado. Na normalização, o retorno fica pendente até atingir o alvo lógico ou receber outro pedido. A chuva pode adiar a abertura e o obstáculo pode impedir o fechamento. Soltar o botão de obstáculo só permite fechar se ainda houver uma razão para isso. Um pedido é autorizado quando coincide com o alvo do ciclo.
 
-A função janela configura GPIO19 uma vez com ledcAttach a 50 Hz e resolução de 16 bits. Em cada ciclo seleciona 600 µs para fechado ou 2.400 µs para aberto. O valor inteiro de duty é (pulso_us × 65536 + 10000) dividido por 20000, com truncamento. Os resultados são 1966 e 7864. O curso pretendido de 0° a 180° depende de calibração mecânica. O retorno registrado exige sucesso na configuração e na chamada ledcWrite. Não há medida do pulso no pino, corrente, ângulo, força ou fim de curso. O azul segue o comando inclusive se falhar o PWM. O botão de obstáculo representa um cenário de teste, sem garantia de proteção física.
+A tarefa Janela configura o GPIO25 com `ledcAttach` a 50 Hz e 16 bits. Repete a configuração a cada evento enquanto falhar e reescreve o duty em todo evento com canal ativo. A divisão inteira de `(pulso_us × 65536 + 10000) / 20000` resulta em 3277 para 1000 µs (fechar) e 6554 para 2000 µs (abrir). O curso nominal aproximado de 90° depende da mecânica. O monitor registra a configuração inicial, a recuperação do canal e uma linha `[servo]` quando o pulso aplicado muda. O diagnóstico ocorre antes do fim da medição.
+
+O software usa zero se a escrita falhar. `pwm_aplicado=1` indica que o pulso atribuído pelo software coincide com o alvo. Não há leitura elétrica de retorno ou sensor de ângulo. O LED azul segue o comando. A IHM usa o motivo para indicar se houve veto, independentemente do bit de obstáculo.
 
 ### IHM e ensaios
 

@@ -1,31 +1,24 @@
-# Ensaio da ESP32 com chuva e obstáculo
+# Ensaio de 13 de dezembro de 2026
 
-[Dados brutos](../experimentos/dados_brutos/janela_esp32.csv) · [Código de análise](../experimentos/analisar.py) · [Dicionário](csv.md)
+O grupo iniciou o histórico pela IHM, aplicou estímulos físicos e pedidos manuais, encerrou a coleta e exportou o [CSV](../experimentos/dados_brutos/janela_esp32.csv). O arquivo tem 30 colunas e SHA-256 `41de3e2fcab262340d9ed9a08112dd3f6d0cf416f36de3a3ee1cff46dcd3c3f8`. O [ensaio anterior](../experimentos/dados_brutos/anterior/janela_esp32_2026-12-12.csv) usava GPIO19 e pulsos de 600/2400 µs, sem movimento confirmado.
 
-O arquivo exportado pelo navegador recebeu o nome padronizado `janela_esp32.csv` no repositório. Todos os bytes, inclusive o cabeçalho e os finais de linha, foram preservados.
+O ensaio 1 gravou 1.312 ciclos. O buffer sobrescreveu os 112 primeiros e a fila não registrou descarte. Restaram 1.200 eventos consecutivos de 513 a 1712, entre 51.129 e 170.129 ms da placa. Os tempos relativos usam o primeiro registro preservado como origem. Os resultados abaixo abrangem apenas os 119,000 s preservados.
 
-SHA-256 do CSV
+## Observações
 
-```
-eab4fa9f8e2ad92fac719dbe87727fcbd473df62c1163f7bc877310e9c28c45e
-```
+- Aberturas autorizadas nos eventos 539, 609 e 1023. Fechamentos autorizados em 552, 726 e 853. No último já havia chuva e alvo fechado.
+- O obstáculo impediu fechar em 671, 695 e 1349. A chuva impediu abrir em 933.
+- Em 1337, a releitura em LOW impediu fechar sob chuva. Em 1338, o obstáculo foi confirmado. Em 1355, a janela recebeu comando de fechamento após a liberação. A chuva terminou em 1356.
+- O gás provocou abertura e alarme em 1519. O alvo voltou a fechado em 1546. O LDR cruzou o limiar 12 vezes, seis em cada sentido.
 
-## Método
+## Processamento
 
-Ensaio 1, 1.123 registros entre 146.444 e 258.414 ms desde a partida. Cada linha registra uma publicação. A aquisição também publica ao receber pedidos ou aceitar mudanças nos botões. Por isso o intervalo entre linhas não mede diretamente o jitter do despertar periódico da tarefa.
+Execute `python experimentos/analisar.py` na raiz. O script verifica o hash, a soma das parcelas e o indicador de prazo. A duração é `inicio_saida_us` dividida por 1000 para obter ms. O mínimo foi 1,346 ms, a mediana 1,352 ms, a média 1,460 ms e o máximo 30,197 ms.
 
-O tempo total corresponde a `inicio_decisao_us + decisao_saida_us`. A contagem inicia antes das conversões ADC e termina após a tentativa de escrever o PWM. Inclui a espera nas filas de controle. Exclui a espera pelo próximo ciclo, o debounce anterior, a comunicação HTTP e a movimentação mecânica. O script verifica a soma das parcelas e o indicador de violação para cada ciclo. No gráfico, o primeiro instante é a origem e cada estado é mantido até o próximo registro.
+| Evento | Tempo relativo (s) | Até decisão (ms) | Decisão até saída (ms) | Total (ms) | Contexto |
+|---|---:|---:|---:|---:|---|
+| 826 | 30,910 | 1,335 | 18,816 | 20,151 | Início de chuva |
+| 853 | 33,525 | 1,405 | 23,750 | 25,155 | Fechar durante chuva |
+| 1338 | 81,680 | 1,336 | 28,861 | 30,197 | Obstáculo confirmado com chuva |
 
-| Observação | Evidência no CSV |
-|---|---|
-| Iluminação | O evento 1625 desligou a luz e o 1644 a religou. |
-| Obstáculo | Detecção em 1901, fechamento bloqueado em 1999 e liberação em 2019. |
-| Comandos | Aberturas autorizadas em 1749 e 2211. Fechamento autorizado em 2185. |
-| Chuva | O comando mudou de aberta para fechada em 2293. A chuva terminou em 2361. |
-| Gás | O evento 2487 apresenta ADC 2076, alarme ativo e abertura comandada. |
-
-O motivo dominante foi obstáculo em 118 ciclos, gás em 101, chuva em 68 e nenhum em 836. Esses valores contam ciclos, não episódios. O CSV não contém sobreposição entre gás acima do limiar, chuva e obstáculo. A precedência simultânea está descrita no firmware e requer ensaio específico. Os 1.123 registros têm máscara de validade 15 e PWM aceito. Não há realimentação da posição.
-
-A média até a decisão foi 1.360,39 µs e a parcela média seguinte foi 21,83 µs. O maior tempo total observado, 1.758 µs, foi inferior ao orçamento de 20.000 µs. Esse máximo amostral não é um limite de pior caso. Os contadores finais de descarte e sobrescrita são lidos uma vez.
-
-Para analisar outro ensaio do mesmo formato, use `python experimentos/analisar.py outro.csv --saida experimentos/graficos_locais`. O script usa apenas a biblioteca padrão.
+Três eventos excederam 20 ms (0,25%). A segunda parcela concentrou os atrasos. O CSV não identifica a causa nem separa o custo da impressão serial e da atuação. Todos os ciclos retidos mostram entradas válidas e pulso correspondente ao alvo lógico. O tempo de deslocamento físico não foi medido.
