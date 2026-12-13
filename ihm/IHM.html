@@ -1,0 +1,39 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Automação residencial • BCC722</title><style>
+*{box-sizing:border-box}body{margin:auto;padding:24px 16px;max-width:850px;background:#eff3f3;color:#143337;font:16px system-ui}header,nav,.row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}small,label{font-size:12px;letter-spacing:1.3px;font-weight:700;text-transform:uppercase}h1{margin:4px 0;letter-spacing:-1px;font-size:27px}nav{margin:20px 0;gap:3px}button,a{border:none;border-radius:14px;padding:16px;background:#11665e;color:white;font:600 17px system-ui;cursor:pointer;text-decoration:none;flex:1;text-align:center}nav button{padding:12px 4px;background:transparent;color:#476367;font-size:14px}nav .sel,article{background:white;box-shadow:0 4px 14px #18343709}article{border-radius:22px;padding:20px;margin:12px 0}button:disabled{opacity:.42;cursor:default}#link{border-radius:24px;background:#fff;padding:10px;font-size:14px}.ok{color:#007561}.bad{color:#aa391f}.hero{background:#103d42;color:#fff;display:flex;align-items:center;justify-content:space-evenly;gap:12px;padding:26px 16px}.hero b{display:block;font-size:clamp(20px,4vw,34px);margin-top:6px}.hero small{color:#a2dacf}.frame{width:40%;max-width:200px;aspect-ratio:1.3;background:linear-gradient(155deg,#85cdde 48%,#7bb69b 48% 70%,#368672 70%);border:7px solid #fff;border-radius:4px;position:relative;perspective:380px}.frame:after{content:'';position:absolute;left:-10%;bottom:-14px;width:120%;height:7px;background:#c4d9d8;border-radius:5px}.frame i{position:absolute;inset:0;border:5px solid #d1e7ea;background:linear-gradient(135deg,#e6ffff44 35%,#fff7 35% 45%,#e6ffff44 45%);transform-origin:left}.open i{transform:rotateY(65deg)}.unknown{visibility:hidden}.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:9px}.tiles article{margin:6px 0}.tiles b{display:block;margin-top:12px}#close{background:#344e5f}p{line-height:1.55;font-size:14px}table{width:100%;font-size:13px;text-align:left;border-collapse:collapse}td,th{padding:9px 3px;border-bottom:1px solid #ddd}article{overflow:auto}.hero{overflow:visible}h2{font-size:20px}
+</style>
+<header><div><small>BCC722 &nbsp; / &nbsp; ESP32 · FreeRTOS</small><h1>Automação residencial</h1></div><strong id="link">Sem dados</strong></header>
+<nav><button class="sel">Controle</button><button>Diagnóstico</button><button>Histórico</button></nav>
+<section><article class="hero"><div><small>Posição comandada</small><b id="pos">Indisponível</b></div><div id="frame" class="frame unknown"><i></i></div></article>
+<div class="row"><button disabled id="open" onclick="agir('abrir')">↗ Abrir</button><button disabled id="close" onclick="agir('fechar')">↙ Fechar</button></div>
+<article><small>Acionamento da janela</small><h2 id="atuacao">Sem confirmação</h2><p id="manual"></p><small>Movimento físico sem sensor de posição</small></article><p id="nota"></p><div class="tiles"><article>Iluminação<b id="luz">—</b></article><article>Alarme de gás<b id="gas">—</b></article><article>Obstáculo<b id="obs">—</b></article><article>Chuva<b id="chuva">—</b></article></div></section>
+<section hidden><article><h2>Aquisição local · ESP32</h2><div class="tiles"><div>LDR · média ADC<b id="ldr"></b></div><div>Gás · média ADC<b id="pot"></b></div><div>Obstáculo · GPIO26<b id="botao"></b></div><div>Chuva · GPIO27<b id="p27"></b></div></div><p id="diag"></p></article></section>
+<section hidden><article><h2>Ensaio experimental</h2><p>Memória volátil • últimos 1.200 registros. Iniciar apaga o ensaio anterior. Encerre e exporte antes de desligar.</p><div class="row"><button id="start" disabled onclick="agir('inicio')">Iniciar</button><button id="stop" disabled onclick="agir('fim')">Encerrar</button><a id="csv" hidden href="/csv">Baixar CSV</a></div><p id="cont"></p><table><thead><tr><th>ID</th><th>ESP32 ms</th><th>Tarefa</th><th>Ciclo µs</th></tr></thead><tbody id="hist"></tbody></table><p>Últimos 8 eventos. Prazo de processamento de 20 ms. Sem medição do deslocamento físico.</p></article></section>
+<p id="msg" role="status"></p>
+<script>
+const $=id=>document.getElementById(id),set=(id,v)=>$(id).textContent=v;
+document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>{document.querySelector('.sel').className='';b.className='sel';document.querySelectorAll('section').forEach((a,j)=>a.hidden=i!==j)});
+async function agir(a){try{let r=await fetch('/acao?a='+a,{method:'POST'});set('msg',await r.text())}catch{set('msg','Sem confirmação HTTP')}}
+function render(d){
+ let on=!!d.link,s=d.estado,na='Indisponível';
+ set('link',on?'● ESP32 ativa':d.raw?'Controle sem dados atuais':'IHM desconectada');$('link').className=on?'ok':'bad';
+ $('frame').className='frame '+(!on?'unknown':s&1?'open':'');
+ set('pos',!on?na:s&1?'Aberta':'Fechada');
+ $('open').disabled=$('close').disabled=!on || d.acao===1;
+ set('luz',!on||s&64?na:s&2?'ON':'OFF');
+ set('gas',!on||s&32?na:s&4?'ACIONADO':'NORMAL');
+ set('obs',!on?na:s&8?'OBSTÁCULO DETECTADO':'PASSAGEM LIVRE');
+ set('atuacao',!on?'Sem confirmação':d.pwm?(s&1?'PWM aplicado para abrir':'PWM aplicado para fechar'):'PWM não aplicado');
+ set('chuva',!on?na:s&16?'CHUVA DETECTADA':'SEM CHUVA');
+ set('p27',on && (d.raw[3]&8)?(s&16?'LOW · pressionado':'HIGH · solto'):na);
+ set('nota',!on?'Estados indisponíveis ou desatualizados.':(s&44 || d.motivo===4)?(s&16?'Chuva · fechamento suspenso por proteção.':'Fechamento bloqueado por proteção.'):(s&16?'Fechamento automático por chuva. Abertura manual bloqueada.':''));
+ set('manual',on && d.acao?'Último pedido · '+d.manual+' · '+['','Aguardando resposta','Pedido bloqueado','Autorizado, PWM aplicado','Autorizado, falha no PWM','Sem confirmação'][d.acao]:'');
+ ['ldr','pot'].forEach((id,i)=>set(id,d.raw && d.raw[3]&(1<<i)?d.raw[i]:na));
+ set('botao',d.raw && (d.raw[3]&4)?(d.raw[2]?'LOW · pressionado':'HIGH · solto'):na);
+ set('diag',!on?na:'Ciclo #'+d.seq+' · '+d.idade+' ms atrás · '+d.us+' µs até a saída. Faixa das 16 amostras · LDR '+(d.raw[3]&1?d.raw[4]+'–'+d.raw[5]:na)+' · Gás '+(d.raw[3]&2?d.raw[6]+'–'+d.raw[7]:na));
+ $('start').disabled=!on||!!d.teste;$('stop').disabled=!d.teste;$('csv').hidden=!d.raw||!!d.teste;
+ set('cont',d.raw?(d.teste?'Gravando #'+d.teste:'Parado')+' · Recebidos '+d.total+' · Sobrescritos '+d.desc+' · Descartados '+d.faltam:na);
+ $('hist').innerHTML=(d.hist||[]).map(r=>'<tr>'+r.slice(0,4).map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('');
+}
+async function atualizar(){let c=new AbortController(),t=setTimeout(()=>c.abort(),900);try{let r=await fetch('/dados',{signal:c.signal,cache:'no-store'});render(await r.json())}catch{render({})}finally{clearTimeout(t);setTimeout(atualizar,300)}}atualizar();
+</script></html>

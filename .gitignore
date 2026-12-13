@@ -1,0 +1,17 @@
+credenciais.h
+.env
+.env.*
+*.pem
+*.key
+*.log
+*.bin
+*.elf
+*.map
+build/
+.pio/
+.vscode/
+__pycache__/
+.venv/
+.DS_Store
+Thumbs.db
+experimentos/graficos_locais/
