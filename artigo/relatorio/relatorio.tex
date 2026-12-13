@@ -1,0 +1,463 @@
+\documentclass[12pt]{article}
+\usepackage{sbc-template}
+\usepackage{graphicx,url}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{amsmath,booktabs,tabularx,array,float}
+\urlstyle{same}
+\sloppy
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\input{identificacao}
+\title{Automação residencial com ESP32 e FreeRTOS: controle manual e automático de janela, proteção contra gás e obstáculos, fechamento por chuva e iluminação automática}
+\author{Arthur Greco de Oliveira\inst{1}, Helen Borges de Lima Souza\inst{1},\\ Ivan Pinto de Araujo\inst{1}, Pedro Augusto de Cassia Muniz Patrono\inst{1},\\ Warlisson Junior de Senna\inst{1}}
+\address{Universidade Federal de Ouro Preto (UFOP) -- Ouro Preto, MG -- Brasil\\ Engenharia de Controle e Automação -- Grupo 3\\ BCC722 -- Programação de Sistemas de Tempo Real\\ Professor: Racyus Delano Garcia Pacífico\email{\emailsAutores}\\ \footnotesize\texttt{\emailsAutoresB}\\ \footnotesize\texttt{\emailsAutoresC}}
+\begin{document}
+\maketitle
+% Numeração solicitada para a entrega acadêmica; o estilo oficial permanece intacto.
+\pagestyle{plain}
+\thispagestyle{plain}
+\raggedbottom
+\setcounter{topnumber}{4}
+\setcounter{bottomnumber}{3}
+\setcounter{totalnumber}{6}
+\renewcommand{\floatpagefraction}{.8}
+\renewcommand{\topfraction}{.85}
+\renewcommand{\bottomfraction}{.7}
+\renewcommand{\textfraction}{.1}
+\begin{abstract}
+This work presents a home automation prototype with ESP32 and FreeRTOS. An LDR controls lighting, a potentiometer simulates gas, and two buttons simulate rain and obstacles. A servo opens or closes the window automatically or through a web interface. Six tasks communicate through queues. The interface displays the system states and allows the test data to be exported in CSV format. In 1,200 recorded cycles, the median processing time was 1.352 ms and the mean was 1.460 ms. Three cycles exceeded the 20 ms deadline, with a maximum of 30.197 ms. The obstacle protection blocked three manual closing commands, rain blocked a manual opening command, and after the gas alarm the window returned to its previous position. The results illustrate tasks, priorities and queues studied in the course.
+\end{abstract}
+\begin{resumo}
+Este trabalho apresenta uma maquete de automação residencial com ESP32 e FreeRTOS. Um LDR controla a iluminação, um potenciômetro simula gás e dois botões simulam chuva e obstáculos. Um servo abre ou fecha a janela automaticamente ou pela interface web. Seis tarefas se comunicam por filas. A interface mostra o estado das entradas e saídas e permite exportar os registros dos testes em CSV. Nos 1.200 ciclos registrados, a mediana do tempo de processamento foi de 1,352 ms e a média foi de 1,460 ms. Três ciclos ultrapassaram o prazo de 20 ms, com máximo de 30,197 ms. A proteção contra obstáculos bloqueou três pedidos de fechamento, a chuva bloqueou um pedido de abertura e, após o alarme de gás, a janela voltou à posição anterior. Os resultados demonstram o uso de tarefas, prioridades e filas estudadas na disciplina.
+\end{resumo}
+\section{Introdução}
+A Internet das Coisas (IoT) viabilizou residências inteligentes, nas quais sensores, atuadores e aplicações cooperam para automatizar tarefas cotidianas. Do ponto de vista de engenharia, o problema geral é projetar sistemas embarcados capazes de tratar, de forma concorrente e previsível, eventos de naturezas distintas, alguns deles importantes para a segurança das pessoas. Nesse contexto, um sistema operacional de tempo real (RTOS) permite organizar a execução das tarefas de acordo com suas prioridades e avaliar o atendimento dos prazos.
+
+O problema específico deste trabalho envolve duas frentes: o uso desnecessário de iluminação artificial quando existe luz natural e os riscos físicos associados a vazamentos de gás, chuva com a janela aberta e obstáculos durante o fechamento automático. Há ainda conflitos entre comandos, pois o fechamento automático por chuva não pode prevalecer sobre a abertura de emergência por gás. A questão de pesquisa é: como organizar, em um sistema de automação residencial com FreeRTOS, as tarefas de iluminação e proteção física que precisam compartilhar o comando de uma janela?
+
+Os trabalhos relacionados concentram-se em automação residencial com microcontroladores e aplicações de controle, como as soluções com ESP32 e comunicação sem fio \cite{carli2023,v2024,serepas2025}. Há propostas de detecção de gás com ventilação automática \cite{barus2026,adam2024,hassan2022}, de controle de janelas por condições ambientais \cite{shan2021,gaozong2024,silvia2026} e de avaliação de sistemas com FreeRTOS \cite{gao2025,arm2022,oliveira2020,cabral2025}. A proposta inicial também considerava a segurança no acesso à interface \cite{luo2021}. Neste trabalho, o foco está na organização das tarefas, nos conflitos entre comandos e na avaliação do tempo de processamento.
+
+O objetivo do projeto é desenvolver e avaliar um protótipo em maquete que integre funções de proteção física, controle de janela e iluminação automática em um único controlador com FreeRTOS. As contribuições são a divisão das funções em tarefas, uma regra de precedência para resolver conflitos entre comandos de abertura e fechamento, uma interface de supervisão e a avaliação experimental dos tempos de processamento. A montagem final utiliza o ESP32, um LDR e componentes físicos que simulam os sensores de gás, chuva e obstáculos. São aplicados os conceitos de tarefas, prioridades, escalonamento e filas estudados na disciplina BCC722.
+
+O restante do documento está organizado da seguinte forma: a Seção 2 apresenta a contextualização das tecnologias; a Seção 3 descreve a evolução do projeto e a implementação final; a Seção 4 discute os trabalhos relacionados; a Seção 5 apresenta os experimentos e resultados; e a Seção 6 traz a conclusão e os trabalhos futuros.
+
+\section{Contextualização}
+\subsection{Sistemas de tempo real}
+Em um sistema de tempo real, a correção depende também do instante em que o resultado é produzido. Não basta obter a resposta correta: ela deve ser produzida dentro do tempo estabelecido. No caso da janela, por exemplo, uma solicitação de fechamento deve ser analisada considerando a existência de um obstáculo ou de uma condição de gás elevado.
+
+Uma tarefa é uma parte do programa que realiza determinada atividade. Neste projeto, a aquisição de dados, a verificação de gás, a proteção contra obstáculos, a iluminação, o controle da janela e o registro dos resultados foram separados em tarefas. Essa divisão facilita a organização do programa e permite atribuir prioridades diferentes a cada atividade.
+
+O período corresponde ao intervalo previsto entre ativações de uma tarefa. O prazo, também chamado de \textit{deadline}, é o tempo limite para concluir uma operação. Por exemplo, uma tarefa pode consultar uma entrada a cada 5 ms sem que todas as outras tarefas tenham esse mesmo período. Neste trabalho, a consulta dos botões ocorre nominalmente a cada 5 ms, a publicação dos dados ocorre normalmente a cada 100 ms e o prazo adotado para o processamento de cada conjunto de dados é de 20 ms. Esses valores têm funções diferentes.
+
+\subsection{FreeRTOS e escalonamento}
+O FreeRTOS é um kernel de código aberto para microcontroladores \cite{espidf}. Oferece tarefas com prioridades fixas, escalonamento preemptivo e mecanismos de comunicação, como filas. Ele permite dividir o programa em tarefas e escolher qual delas deve executar de acordo com as prioridades definidas. Nas atividades da disciplina, esses conceitos foram aplicados em exemplos com ESP32, LEDs, potenciômetros e filas de mensagens.
+
+Uma tarefa pode estar executando, pronta para executar ou bloqueada, por exemplo, esperando uma mensagem. O escalonador seleciona uma tarefa pronta para utilizar o processador. Uma tarefa de maior prioridade pode interromper outra de prioridade inferior, o que é chamado de preempção. Quando não há dados para processar, a tarefa pode aguardar sem ocupar continuamente o processador.
+
+Neste protótipo, a tarefa de aquisição tem prioridade 5 porque fornece as informações para as demais. A verificação de gás possui prioridade 4 e a proteção contra obstáculos possui prioridade 3. As tarefas de iluminação e janela possuem prioridade 2 e a tarefa de registro tem prioridade 1. Todas as seis tarefas da aplicação executam no mesmo núcleo do ESP32, como nos exemplos estudados na disciplina.
+
+A prioridade define qual tarefa pronta recebe o processador. A regra de controle, por sua vez, define qual movimento é permitido. Por exemplo, mesmo depois de a tarefa de gás terminar, o fechamento continua bloqueado enquanto houver gás elevado. Somente a tarefa Janela comanda os atuadores.
+
+\subsection{Comunicação por filas}
+As filas permitem enviar dados de uma tarefa para outra. Na política FIFO, a primeira mensagem que entra é a primeira a sair. Em sala, esse conceito foi estudado por meio de exercícios com produtores, consumidores e filas de mensagens. A mesma ideia é utilizada neste protótipo.
+
+A tarefa Sensores produz uma mensagem com as leituras e os estados das entradas. A tarefa Gas recebe essa mensagem, verifica o nível representado pelo potenciômetro e envia o resultado para a tarefa seguinte. O processo continua até a tarefa Janela, que já recebe as informações necessárias para decidir a posição do servo e o estado dos LEDs.
+
+As funções \texttt{xQueueCreate()}, \texttt{xQueueSend()} e \texttt{xQueueReceive()} são utilizadas para criar, enviar e receber mensagens. Quando uma fila de controle está vazia, sua tarefa consumidora aguarda; quando está cheia, o produtor pode precisar esperar. A fila destinada ao histórico não bloqueia o controle se estiver cheia: o descarte é contabilizado. Essa distinção evita que o registro dos testes tenha precedência sobre o acionamento dos componentes.
+
+\subsection{Sensores e atuadores}
+O LDR é um componente cuja resistência varia com a iluminação. Na montagem, ele forma um divisor de tensão com um resistor de 10 k$\Omega$. Ao cobrir o LDR, sua resistência aumenta e a tensão lida pelo ESP32 diminui. O programa utiliza essa mudança para acender o LED amarelo. Ao iluminar novamente o sensor, a lâmpada representada pelo LED pode ser desligada.
+
+O potenciômetro possui um terminal central que fornece uma tensão variável quando seu eixo é girado. Ele simula um sensor de gás: valores acima do limite configurado acionam o alarme e solicitam a abertura. Os botões representam a chuva e a existência de obstáculos. Cada botão possui um resistor de pull-up e, quando pressionado, sua entrada é conectada ao GND. O programa identifica esse nível baixo como uma condição ativa.
+
+O servo SG90 recebe um sinal PWM com frequência de 50 Hz e pulsos diferentes para as posições de abertura e fechamento. Os três LEDs indicam iluminação, janela comandada aberta e alarme de gás. Assim, as ações do programa podem ser acompanhadas diretamente na montagem e pela interface web.
+
+\subsection{Interface de supervisão}
+O ESP32 possui Wi-Fi integrado e pode disponibilizar uma página web na própria rede local. O usuário acessa essa página pelo navegador, visualiza os estados dos sensores e solicita a abertura ou o fechamento da janela. Também é possível iniciar um teste e baixar os registros em formato CSV, que pode ser aberto em uma planilha para análise.
+
+\section{Descrição do protótipo e implementação}
+\subsection{Evolução do projeto}
+A proposta inicial do Grupo 3, intitulada \textit{Sistema Modular de Gerenciamento de Ambientes e Eficiência Energética com FreeRTOS: Segurança Física, Patrimonial e Digital em Automação Residencial}, previa cinco módulos: segurança ambiental, eficiência energética, controle de janela com antiesmagamento, segurança patrimonial e gateway IoT. O Intel Galileo Gen 2 seria a unidade central de execução das tarefas, a ESP32 atuaria como gateway de rede por UART e o Arduino Uno seria um expansor opcional de entradas. A proposta previa também a possibilidade de substituir sensores por botões e potenciômetros para representar as mudanças de estado do ambiente.
+
+A Tabela~\ref{tab:modulos} mantém a divisão funcional da proposta inicial e indica como cada módulo foi tratado na montagem final. Essa comparação permite acompanhar a continuidade do projeto mesmo após a mudança de plataforma.
+\begin{table}[!htbp]\centering\caption{Módulos da proposta inicial e sua implementação final.}\label{tab:modulos}\small
+\begin{tabularx}{\linewidth}{p{3.1cm}YY}\toprule
+Módulo & Função prevista & Implementação final \\\midrule
+Segurança ambiental & Alarme e abertura para ventilação & Potenciômetro, LED vermelho e servo \\
+Eficiência energética & Climatização e iluminação & LDR e LED amarelo; climatização retirada \\
+Controle de janela e antiesmagamento & Fechar por chuva e reabrir por obstáculo & Dois botões, servo e LED azul; o obstáculo impede o fechamento \\
+Segurança patrimonial & Modo ausente e detecção de presença & Retirada do escopo final \\
+Gateway IoT e segurança digital & Interface remota, token e lista de IPs & Interface web local no ESP32, com autenticação básica \\\bottomrule\end{tabularx}\end{table}
+
+A organização em módulos foi mantida como divisão de responsabilidades, e não como independência entre componentes. As funções de proteção e controle da janela compartilham o mesmo servo e são reunidas pela tarefa Janela.
+
+O primeiro desafio foi executar o FreeRTOS no Galileo. Foram necessárias alterações no ambiente de desenvolvimento, na versão do FreeRTOS e na configuração de compilação. A versão 9.0.0 foi utilizada com o compilador i686-elf GCC 7.1.0 e o Eclipse. O programa era compilado em um arquivo ELF, transferido para o cartão microSD e inicializado pelo GRUB. O grupo conseguiu executar o exemplo Blinky, que permitiu verificar a inicialização básica da placa.
+
+A etapa seguinte buscou integrar os sensores, os atuadores e a comunicação serial entre o Galileo e o ESP32. A comunicação chegou a apresentar respostas válidas na interface, com indicação de aproximadamente 40 ms de ida e volta. Contudo, os valores analógicos apresentaram instabilidade e saturação, os botões não responderam como esperado e o servo apresentou dificuldades de acionamento. Foram realizadas revisões do código e da montagem, mas nem todas as causas foram identificadas.
+
+Uma nova versão, denominada ZERO, reduziu o número de funções e utilizou entradas digitais. O projeto do Galileo foi recriado no Eclipse, compilado e transferido para o cartão. Também foram realizadas tentativas de ligar os botões e os LEDs diretamente ao Galileo. Apesar dessas mudanças, não foi possível validar satisfatoriamente a automação completa utilizando as duas placas.
+
+Durante o desenvolvimento, o grupo acrescentou um LDR para realizar a leitura de luminosidade e considerou utilizar um sensor ultrassônico para detectar obstáculos. Por simplicidade de montagem e implementação, a detecção de obstáculos foi substituída por um botão. O potenciômetro foi mantido para representar gás e outro botão foi acrescentado para representar chuva.
+
+A decisão final foi utilizar somente o ESP32, que já oferece suporte ao FreeRTOS no ambiente Arduino. Essa alteração permitiu manter os conceitos da disciplina sem depender da comunicação entre duas placas e da implementação de drivers adicionais para o Galileo. Também foi reduzido o escopo do trabalho, retirando climatização, segurança patrimonial e buzzer. O objetivo passou a ser demonstrar o controle da janela, as proteções, a iluminação automática e a medição do tempo de processamento.
+
+Na montagem com o ESP32, o servo ainda não respondia aos comandos nos primeiros testes. Por isso, o sinal do servo foi transferido do GPIO 19 para o GPIO 25, os pulsos de comando passaram a ser de 1000 e 2000 $\mu$s e a tarefa Janela passou a reescrever o sinal PWM a cada evento e a repetir a configuração do canal PWM caso ela falhe. As regras da janela também foram revisadas: o obstáculo passou a apenas impedir o fechamento e, após a normalização do gás, a janela retorna à posição anterior ao alarme. Com essas alterações, o servo passou a responder e foi realizado o ensaio apresentado na Seção~\ref{sec:ensaios}. A Tabela~\ref{tab:evolucao} resume as principais etapas.
+\begin{table}[!htbp]\centering\caption{Etapas de desenvolvimento do projeto.}\label{tab:evolucao}\small
+\begin{tabularx}{\linewidth}{p{3cm}YY}\toprule
+Etapa & Alteração realizada & Resultado \\\midrule
+Proposta inicial & Galileo, ESP32 e diversos módulos & Definição do projeto \\
+Galileo e FreeRTOS & Configuração do Eclipse e boot pelo microSD & Execução do Blinky \\
+Integração & ESP32 para sensores e atuadores, Galileo para decisões & Comunicação parcial e dificuldades na bancada \\
+Projeto ZERO & Simplificação das funções e novo ELF & Compilação e testes, sem funcionamento integrado satisfatório \\
+Nova montagem & Tentativa com entradas e saídas no Galileo e avaliação do ultrassônico & Redefinição dos componentes \\
+ESP32 final & Uma placa, FreeRTOS, sensores, LEDs, servo e IHM & Protótipo final \\
+Ajuste do servo e das regras & Servo no GPIO 25, pulsos de 1000/2000 $\mu$s, PWM reescrito a cada evento e regras revisadas & Servo em funcionamento e nova coleta CSV \\\bottomrule\end{tabularx}\end{table}
+
+\subsection{Montagem final}
+Na implementação final, todos os componentes são conectados ao ESP32. A placa faz a leitura dos sensores, realiza as decisões de controle, aciona o servo e os LEDs e disponibiliza a interface. A Figura~\ref{fig:arquitetura} apresenta a organização do sistema.
+\begin{figure}[!htbp]\centering\includegraphics[width=.95\linewidth]{figuras/arquitetura.pdf}\caption{Organização da implementação final.}\label{fig:arquitetura}\end{figure}
+
+A placa utilizada foi uma ESP32 Dev Module com o chip ESP32-D0WD-V3. A programação foi realizada no ambiente Arduino, com o pacote Arduino-ESP32 3.3.12 \cite{esparduino} e FreeRTOS 10.5.1. Os componentes e as conexões são apresentados na Tabela~\ref{tab:hw}.
+\begin{table}[!htbp]\centering\caption{Componentes e ligações ao ESP32.}\label{tab:hw}\small
+\begin{tabularx}{\linewidth}{p{2.7cm}cYY}\toprule
+Componente & GPIO & Ligação & Função \\\midrule
+LDR & 34 & Divisor com 10 k$\Omega$ & Luminosidade \\
+Potenciômetro & 32 & Cursor no GPIO, extremos em 3,3 V e GND & Simular gás \\
+Botão de obstáculo & 26 & Pull-up de 10 k$\Omega$, contato ao GND & Simular obstáculo \\
+Botão de chuva & 27 & Pull-up de 10 k$\Omega$, contato ao GND & Simular chuva \\
+LED amarelo & 18 & Resistor de 330 $\Omega$ & Iluminação \\
+LED azul & 21 & Resistor de 330 $\Omega$ & Abertura comandada \\
+LED vermelho & 23 & Resistor de 330 $\Omega$ & Alarme \\
+Servo SG90 & 25 & Sinal PWM, fonte de 5 V e GND comum & Abrir e fechar \\\bottomrule\end{tabularx}\end{table}
+
+As entradas analógicas são alimentadas em 3,3 V. Cada LED possui seu resistor em série e os botões utilizam resistores de pull-up. A alimentação do servo utiliza 5 V com o GND em comum com o ESP32. Na Figura~\ref{fig:montagem} é possível observar a montagem física, e a Figura~\ref{fig:entradas} apresenta detalhes dos componentes de entrada.
+\begin{figure}[!htbp]\centering
+\includegraphics[width=.46\linewidth,height=5.2cm,keepaspectratio]{figuras/foto01.jpg}\hfill\includegraphics[width=.46\linewidth,height=5.2cm,keepaspectratio]{figuras/foto06.jpg}
+\caption{Montagem física do protótipo. Fonte: acervo do grupo.}\label{fig:montagem}\end{figure}
+\begin{figure}[!htbp]\centering
+\includegraphics[width=.47\linewidth,height=4.7cm,keepaspectratio]{figuras/foto03.jpg}\hfill\includegraphics[width=.47\linewidth,height=4.7cm,keepaspectratio]{figuras/foto04.jpg}
+\caption{Detalhes do potenciômetro e do LDR. Fonte: acervo do grupo.}\label{fig:entradas}\end{figure}
+
+\subsection{Organização das tarefas}
+O programa foi dividido em seis tarefas criadas com \texttt{xTaskCreatePinnedToCore()}. A função recebe, entre outros parâmetros, o nome da tarefa, o tamanho da pilha, a prioridade e o núcleo em que ela deve executar. O mesmo núcleo foi escolhido para todas as tarefas da aplicação. A Tabela~\ref{tab:tasks} apresenta a configuração utilizada.
+\begin{table}[!htbp]\centering\caption{Tarefas do FreeRTOS utilizadas no protótipo.}\label{tab:tasks}\small
+\begin{tabularx}{\linewidth}{p{2.35cm}c p{3.1cm}r Y}\toprule
+Tarefa & Prio. & Ativação & Pilha (B) & Função \\\midrule
+Sensores & 5 & Consulta a cada 5 ms; envio nominal a cada 100 ms & 4096 & Leitura das entradas \\
+Gas & 4 & Recebe mensagem QGAS & 3072 & Verifica o nível de gás \\
+Antiesmaga & 3 & Recebe mensagem QANTI & 3072 & Verifica obstáculo \\
+Luz & 2 & Recebe mensagem QLUZ & 3072 & Decide iluminação \\
+Janela & 2 & Recebe mensagem QJANELA & 4096 & Decide e aciona saídas \\
+Registro & 1 & Recebe mensagem QLOG & 3072 & Guarda dados do ensaio \\\bottomrule\end{tabularx}\end{table}
+
+A tarefa Sensores utiliza \texttt{vTaskDelayUntil()} para manter o intervalo nominal de 5 ms entre as consultas dos botões. Um novo conjunto de dados é enviado normalmente a cada 100 ms, podendo ser enviado antes quando ocorre uma mudança nos botões ou um comando da interface. As outras tarefas são ativadas pelo recebimento de mensagens, portanto não possuem períodos próprios fixos. O prazo de 20 ms é aplicado ao processamento completo do conjunto de dados, e não individualmente a cada tarefa.
+
+A Figura~\ref{fig:tasks} mostra a sequência das tarefas. A aquisição inicia o fluxo e cada tarefa acrescenta uma informação à mensagem. A tarefa Janela recebe todos os estados e comanda as saídas. Quando um ensaio está ativo, os dados também são enviados à tarefa Registro. O atendimento da página web ocorre no laço do Arduino, separado dessas seis tarefas.
+\begin{figure}[!htbp]\centering\includegraphics[width=.73\linewidth,height=7.4cm,keepaspectratio]{figuras/tarefas.pdf}\caption{Sequência das tarefas e filas de mensagens.}\label{fig:tasks}\end{figure}
+
+\subsection{Filas e sincronização}
+A Tabela~\ref{tab:filas} apresenta as filas utilizadas para comunicar as tarefas. As quatro filas de controle comportam dois elementos cada e a fila de registro comporta doze. Uma tarefa aguarda quando não possui uma mensagem para processar, o que permite que outras tarefas executem.
+\begin{table}[!htbp]\centering\caption{Comunicação entre tarefas.}\label{tab:filas}\small
+\begin{tabularx}{\linewidth}{l c YY}\toprule
+Fila & Capacidade & Origem & Destino \\\midrule
+QGAS & 2 & Sensores & Gas \\
+QANTI & 2 & Gas & Antiesmaga \\
+QLUZ & 2 & Antiesmaga & Luz \\
+QJANELA & 2 & Luz & Janela \\
+QLOG & 12 & Janela & Registro \\\bottomrule\end{tabularx}\end{table}
+
+A ideia é semelhante à comunicação produtor-consumidor estudada na disciplina. Assim como no exercício de filas de mensagens, os dados são colocados no final da fila e retirados na ordem de chegada (FIFO). A tarefa de aquisição é a produtora inicial, e as demais recebem e encaminham o resultado. O código utiliza também seções críticas curtas para proteger os dados compartilhados com a interface. Não foi utilizado um mutex específico para o servo, pois uma única tarefa é responsável pelas saídas. Isso evita que duas tarefas tentem escrever comandos diferentes no mesmo atuador.
+
+\subsection{Leitura das entradas}
+O ESP32 utiliza um conversor analógico-digital de 12 bits, com valores entre 0 e 4095. Para cada entrada analógica, o programa faz 16 leituras e calcula sua média. Isso reduz pequenas oscilações na leitura. O valor médio é utilizado para decidir o estado do alarme e da iluminação.
+
+O limiar da iluminação foi definido em 1800. Quando o valor médio do LDR é menor que esse limite, o LED amarelo deve acender. Em valores iguais ou superiores, deve apagar. Para o potenciômetro, o limite escolhido foi 2048. Quando a leitura é superior a esse valor, o sistema considera que existe uma condição de gás elevado. Os valores são contagens do ADC e foram escolhidos para a demonstração da maquete.
+
+Os botões de chuva e obstáculo são lidos por entradas digitais. Quando pressionados, apresentam nível baixo. O programa exige que a mudança permaneça estável por pelo menos 20 ms antes de aceitar o novo estado, reduzindo mudanças rápidas provocadas pelo contato mecânico. O botão de obstáculo também é lido diretamente pela tarefa Janela antes de decidir a posição: se ele estiver pressionado, mas ainda não confirmado pelo filtro de 20 ms, o fechamento também é suspenso, e o registro indica a proteção como \texttt{botao\_em\_transicao}.
+
+\begin{table}[!htbp]\centering\caption{Interpretação das entradas.}\small
+\begin{tabularx}{\linewidth}{p{3.4cm}YY}\toprule
+Entrada & Condição ativa & Condição normal \\\midrule
+LDR & ADC $<1800$: escuro & ADC $\geq1800$: claro \\
+Potenciômetro & ADC $>2048$: gás elevado & ADC $\leq2048$: gás normal \\
+Botão de obstáculo & Pressionado: obstáculo & Solto: passagem livre \\
+Botão de chuva & Pressionado: chuva & Solto: sem chuva \\\bottomrule\end{tabularx}\end{table}
+
+\subsection{Regras de controle da janela}
+As tarefas de gás, obstáculo e iluminação verificam as condições de entrada. A tarefa Janela utiliza os resultados para definir uma única posição de comando. A ordem de decisão foi definida para que as proteções tenham preferência sobre os comandos manuais. A Tabela~\ref{tab:regras} apresenta as regras principais.
+\begin{table}[!htbp]\centering\caption{Ordem das condições avaliadas para a janela.}\label{tab:regras}\small
+\begin{tabularx}{\linewidth}{c p{4.2cm}Y}\toprule
+Ordem & Condição & Ação \\\midrule
+1 & Gás elevado ou falha da leitura de gás & Abre a janela, mesmo com chuva ou pedido de fechamento \\
+2 & Obstáculo com a janela aberta & Impede o fechamento e mantém a janela aberta; não abre uma janela fechada \\
+3 & Chuva sem condição anterior & Fecha a janela e bloqueia pedidos de abertura \\
+4 & Pedido manual sem conflito & Abre ou fecha conforme o pedido \\
+5 & Nenhuma condição anterior & Mantém a última posição comandada \\\bottomrule\end{tabularx}\end{table}
+
+Por exemplo, se o botão de chuva for pressionado enquanto o potenciômetro indicar gás elevado, a regra de gás deve prevalecer. Se houver um obstáculo e o usuário solicitar fechamento, ou se começar a chover com a janela aberta, o fechamento é suspenso enquanto o obstáculo estiver presente. O obstáculo, porém, não provoca a abertura de uma janela que já está fechada. O sistema verifica novamente as condições em cada ciclo. Após a liberação do obstáculo, a janela permanece aberta, exceto se houver chuva, caso em que é fechada automaticamente. Um pedido de fechamento bloqueado pelo obstáculo não é memorizado: o usuário precisa repeti-lo.
+
+Quando o gás volta ao nível normal, o alarme é desligado e a janela retorna à posição que tinha antes do alarme. Se o usuário fizer um pedido manual durante o alarme, esse pedido define a posição a ser adotada após a normalização. Na inicialização, quando ainda não existe uma posição anterior, a presença de obstáculo mantém a janela aberta por segurança.
+
+A regra de iluminação é independente da janela: o LED amarelo depende apenas da leitura do LDR. O LED vermelho sinaliza gás elevado. O LED azul indica que a janela está comandada aberta. A tarefa Janela escreve essas três saídas e o sinal do servo. O sinal do servo é gerado pelo periférico LEDC do ESP32, a 50 Hz e com resolução de 16 bits, com pulsos de 1000 $\mu$s para a posição fechada e 2000 $\mu$s para a posição aberta. O ângulo real depende do servo e do ajuste mecânico e não foi medido. O ciclo de trabalho é reescrito em todo evento processado, e não apenas quando a posição muda, para recuperar o sinal caso uma escrita anterior tenha se perdido. Se a configuração do canal PWM falhar na inicialização, a tarefa tenta configurá-lo novamente no evento seguinte.
+
+\subsection{Interface homem-máquina}
+A interface foi desenvolvida em HTML, CSS e JavaScript e está incluída no firmware do ESP32. A própria placa cria a rede Wi-Fi local, e a página pode ser acessada pelo endereço \texttt{192.168.4.1}. A tela foi organizada para apresentar a janela de forma visual e indicar os estados com textos como ON, OFF, NORMAL, ACIONADO, DETECTADO e LIVRE.
+
+A aba Controle permite solicitar a abertura ou fechamento e acompanhar as condições de chuva, gás e obstáculo. A aba Diagnóstico apresenta as leituras analógicas e digitais. A aba Histórico permite iniciar ou finalizar um ensaio e exportar os resultados em CSV. A Figura~\ref{fig:ihm2} apresenta as abas de diagnóstico e histórico. As telas de controle são apresentadas junto aos respectivos testes na Seção~\ref{sec:ensaios}.
+\begin{figure}[!htbp]\centering
+\includegraphics[width=.32\linewidth]{figuras/foto10.jpg}\hspace{.07\linewidth}\includegraphics[width=.32\linewidth]{figuras/foto11.jpg}
+\caption{Abas de diagnóstico e histórico da IHM. Fonte: acervo do grupo.}\label{fig:ihm2}\end{figure}
+
+A página envia os pedidos ao ESP32, mas não decide diretamente o movimento do servo. A solicitação é recebida pela tarefa de aquisição e percorre as filas até a tarefa Janela. Assim, mesmo que o usuário tente fechar a janela, as condições de proteção continuam sendo verificadas. A interface apresenta o resultado do comando, indicando se foi autorizado ou bloqueado.
+
+\subsection{Registro dos testes}
+Para avaliar a aplicação, foi implementada a opção de registrar os ciclos executados durante um ensaio. O usuário inicia o registro na interface, realiza as ações com os componentes e encerra o ensaio para baixar o arquivo. São armazenados os valores das entradas, o estado anterior e posterior, os comandos da interface, o resultado e o tempo de processamento.
+
+O histórico guarda até 1.200 registros na memória do ESP32. Quando o limite é atingido, os registros mais antigos são substituídos e a quantidade de registros sobrescritos é informada no CSV. Por isso, o ensaio deve ser encerrado e o CSV salvo antes de desligar a placa. O programa também registra descartes quando a fila de histórico está cheia. Os principais dados são apresentados na Tabela~\ref{tab:csv}.
+\begin{table}[!htbp]\centering\caption{Principais informações do arquivo de ensaio.}\label{tab:csv}\small
+\begin{tabularx}{\linewidth}{p{5.2cm}Y}\toprule
+Informação & Utilização \\\midrule
+Evento e tempo em ms & Identificar o ciclo e sua ordem \\
+LDR e gás & Verificar as condições de entrada \\
+Botão de chuva e obstáculo & Identificar eventos de proteção \\
+Estados antes e depois & Identificar alterações nas saídas \\
+Pedido, resultado e proteção & Verificar comandos autorizados e bloqueados \\
+Posição comandada e PWM & Acompanhar o comando do servo \\
+Tempos em microssegundos & Calcular o tempo de processamento \\
+Prazo e violação & Verificar o limite de 20 ms \\
+Descartes e sobrescritas & Acompanhar perdas de registros \\\bottomrule\end{tabularx}\end{table}
+
+\section{Trabalhos relacionados}
+Os trabalhos relacionados foram agrupados por tema, conforme a proposta inicial. A seleção reúne treze artigos publicados entre 2020 e 2026 e um trabalho de conclusão de curso complementar, sobre automação residencial, janelas automáticas, proteção por gás, FreeRTOS e interfaces de supervisão. A comparação considera a relação de cada estudo com o protótipo desenvolvido.
+
+\subsection{Automação residencial com aplicações e microcontroladores}
+\cite{v2024} apresentam um sistema de automação residencial sem fio de baixo custo que permite controlar dispositivos e acompanhar seus estados por uma aplicação Android. \cite{carli2023}, em trabalho de conclusão de curso, desenvolve uma automação residencial controlada por aplicativo utilizando a plataforma ESP32. Esses trabalhos já estavam na proposta inicial e mostram a viabilidade do controle de dispositivos domésticos por meio de uma interface. A maquete desenvolvida neste trabalho utiliza uma página web local, sem exigir um aplicativo instalado.
+
+\subsection{Janelas automatizadas}
+O trabalho de \cite{shan2021} apresenta uma janela automatizada com microcontrolador STM32 e diferentes entradas ambientais. A automação considera condições de fumaça e chuva, além de comandos de controle. A relação com este projeto está na necessidade de analisar mais de uma entrada antes de decidir o movimento da janela.
+
+\cite{gaozong2024} apresentam um sistema de monitoramento de janelas baseado em microcontrolador. A utilização de sensores e controle por aplicativo mostra como uma janela pode responder a condições do ambiente e a solicitações do usuário. O protótipo desenvolvido neste trabalho utiliza uma interface web com finalidade semelhante, mas com uma montagem mais simples.
+
+\cite{silvia2026} apresentam uma janela automática com ESP32, sensor de chuva, sensor de temperatura e servo SG90. O fechamento automático por chuva é uma função em comum. Neste trabalho, a chuva é representada por um botão, e o controle também considera gás e obstáculos antes de autorizar o movimento.
+
+\subsection{Alarme de gás e automação residencial}
+\cite{barus2026} apresentam um sistema de detecção de vazamento de gás com sensor MQ-2, Arduino Uno e ventilação automática. O projeto permite observar a relação entre a identificação de uma condição de alerta e o acionamento de um atuador. Na maquete deste trabalho, o potenciômetro simula esse sensor para demonstrar a lógica de abertura da janela.
+
+\cite{adam2024} apresentam um sistema de detecção de gás e ventilação residencial com supervisão por aplicativo. A possibilidade de controlar um atuador de maneira automática e manual tem relação com as regras de proteção da janela. O projeto aqui apresentado prioriza a abertura quando existe gás elevado, mesmo diante de uma solicitação de fechamento.
+
+\cite{hassan2022} estudam a automação e o monitoramento de cozinhas utilizando IoT. A integração de sensores ambientais e interface de controle está relacionada à proposta inicial de gerenciamento de ambientes. A implementação final deste trabalho concentra-se em um número menor de componentes, de modo a avaliar os conceitos de tempo real na maquete.
+
+\subsection{FreeRTOS e comunicação}
+\cite{oliveira2020} estudam algoritmos de escalonamento em sistemas embarcados utilizando FreeRTOS. O trabalho reforça a importância de organizar as tarefas e avaliar seu comportamento temporal. Na aplicação desenvolvida, foram utilizadas prioridades fixas e filas para organizar o processamento das entradas.
+
+\cite{arm2022} avaliam o desempenho do FreeRTOS em ESP32. Esse trabalho está relacionado à escolha da placa e à medição dos tempos do sistema. Nesta maquete, foi adotada a execução das seis tarefas da aplicação em um mesmo núcleo e a medição do tempo de cada ciclo de processamento.
+
+\cite{cabral2025} comparam o desempenho energético de implementações com FreeRTOS e execução sequencial em um protótipo de hidrômetro LoRa. O trabalho, citado na proposta inicial, exemplifica como comparar sistemas embarcados por meio de experimentos. No presente trabalho, a avaliação se limita ao tempo de processamento da automação e aos estados registrados, sem comparação de consumo de energia.
+
+\cite{gao2025} apresenta um sistema de automação residencial com STM32 e FreeRTOS, utilizando tarefas para monitorar o ambiente e controlar dispositivos. Assim como no presente trabalho, a divisão em tarefas auxilia a organização das funções da aplicação. A avaliação realizada nesta maquete concentra-se nos tempos registrados e nas ações de proteção.
+
+\cite{serepas2025} apresentam uma solução de comunicação para casas inteligentes utilizando ESP32. A capacidade da placa de disponibilizar informações para outros dispositivos é aproveitada neste projeto na construção da interface local e na exportação dos registros.
+
+\cite{luo2021} estudam a autenticação de usuários em aplicações residenciais IoT. O assunto estava presente na proposta inicial do grupo. Na versão final, o controle de acesso foi simplificado para autenticação básica na interface local, sem uma avaliação específica de segurança digital.
+
+\begin{table}[!htbp]\centering\caption{Comparação dos trabalhos relacionados com a maquete.}\small
+\begin{tabularx}{\linewidth}{p{4.1cm}YY}\toprule
+Referência & Tema & Relação com o projeto \\\midrule
+\cite{v2024} & Automação residencial & Controle por interface \\
+\cite{carli2023} & ESP32 e aplicativo (TCC) & Plataforma e supervisão \\
+\cite{cabral2025} & FreeRTOS e avaliação energética & Método experimental \\
+\cite{shan2021} & Janela automatizada & Condições ambientais \\
+\cite{gaozong2024} & Controle de janelas & Supervisão e atuação \\
+\cite{silvia2026} & Janela com ESP32 & Chuva e servo \\
+\cite{barus2026} & Alarme de gás & Ventilação automática \\
+\cite{adam2024} & Gás e IoT & Controle automático e manual \\
+\cite{hassan2022} & Automação de cozinha & Monitoramento ambiental \\
+\cite{oliveira2020} & Escalonamento & Prioridades das tarefas \\
+\cite{arm2022} & FreeRTOS no ESP32 & Medição de tempos \\
+\cite{gao2025} & Casa inteligente com RTOS & Organização das tarefas \\
+\cite{serepas2025} & Comunicação com ESP32 & Interface local \\
+\cite{luo2021} & Autenticação residencial & Controle de acesso \\\bottomrule\end{tabularx}\end{table}
+
+Os estudos apresentam soluções com diferentes sensores, plataformas e formas de controle. O foco deste trabalho é demonstrar, em uma montagem de bancada, como as tarefas do FreeRTOS se comunicam e como uma única regra de decisão resolve os pedidos de abertura e fechamento. Também foi incorporado o registro dos testes para verificar as ações do programa e o tempo gasto em cada ciclo.
+
+\section{Experimentos e resultados}\label{sec:ensaios}
+\subsection{Procedimento de avaliação}
+Os testes foram realizados com o protótipo físico e a interface web, já com as alterações do servo e das regras descritas na Seção 3. Foi iniciada uma coleta de dados na aba Histórico e foram realizadas ações com o LDR, o potenciômetro, os botões e os comandos manuais. Depois, o registro foi encerrado e o arquivo CSV foi exportado. A análise utiliza uma coleta contínua, e não várias repetições independentes de cada teste.
+
+Para avaliar o tempo de processamento, o programa utiliza a função \texttt{micros()}. O instante inicial é registrado antes das leituras analógicas. Outro instante é registrado após a decisão, e o instante final é obtido após o comando dos LEDs e do PWM. O tempo total é calculado pela diferença entre o instante final e o inicial, conforme a Equação~\ref{eq:tempo}.
+\begin{equation}
+T_{processamento}=t_{final}-t_{inicio}.
+\label{eq:tempo}
+\end{equation}
+
+O limite de 20 ms foi adotado como prazo de processamento da aplicação, inferior ao intervalo nominal de 100 ms entre publicações, para avaliar se o processamento termina rapidamente em relação ao envio dos dados. Trata-se de uma meta da maquete. Cada ciclo que ultrapassa 20.000 microssegundos é registrado como uma violação. A medida começa na aquisição analógica e termina no comando das saídas. Portanto, representa o tempo de processamento do programa, e não o tempo de deslocamento do servo. O campo de PWM do CSV indica que o pulso comandado foi aceito pelo software, e não confirma o movimento físico do servo.
+
+\subsection{Dados obtidos}
+O ensaio gerou 1.312 registros. Como o histórico comporta 1.200, os 112 registros mais antigos foram sobrescritos, o que corresponde a aproximadamente os 11 s iniciais do ensaio, considerando o intervalo nominal de 100 ms. O arquivo exportado contém, portanto, os 1.200 ciclos consecutivos mais recentes, com duração de 119,000 s entre o primeiro e o último registro preservados. Neste texto, o instante zero corresponde ao primeiro registro preservado. O CSV foi utilizado para calcular os valores apresentados nas tabelas e gráficos. A Tabela~\ref{tab:dados} resume a coleta.
+\begin{table}[!htbp]\centering\caption{Resumo do ensaio experimental.}\label{tab:dados}\small
+\begin{tabular}{lr}\toprule
+Indicador & Resultado \\\midrule
+Registros preservados no CSV & 1.200 \\
+Registros sobrescritos (início do ensaio) & 112 \\
+Duração dos registros preservados & 119,000 s \\
+Primeiro e último evento & 513 / 1712 \\
+Registros com entradas válidas & 1.200 \\
+Comandos PWM aceitos pelo software & 1.200 \\
+Descartes da fila de registro & 0 \\
+Pedidos manuais & 10 \\
+Violações do prazo de 20 ms & 3 \\\bottomrule\end{tabular}\end{table}
+
+O intervalo entre os registros foi de 100 ms em 1.180 dos 1.199 intervalos. Os outros 19 foram menores, entre 15 e 90 ms, pois o programa envia os dados antes do próximo ciclo quando há uma mudança nos botões ou um comando manual. Esses intervalos dizem respeito à publicação dos dados.
+
+\subsection{Sequência dos testes realizados}
+O primeiro registro preservado mostra a janela comandada fechada, a iluminação desligada e as proteções desativadas. Ao longo da coleta, foram testados os comandos manuais, o bloqueio por obstáculo, a chuva com a janela fechada, a chuva junto com o obstáculo, a iluminação e a abertura por gás seguida da normalização. A Figura~\ref{fig:adc} apresenta as leituras dos dois canais analógicos e seus limiares. A Figura~\ref{fig:estados} apresenta, em linhas separadas, a posição comandada da janela, a iluminação, as condições de obstáculo, chuva e gás e os dez pedidos manuais, indicando se cada pedido foi autorizado ou bloqueado. A sequência foi recuperada diretamente dos tempos do CSV, enquanto as fotografias e capturas da IHM ilustram as condições testadas na montagem. A Tabela~\ref{tab:trans} lista os eventos.
+\begin{figure}[H]\centering\includegraphics[width=.82\linewidth]{figuras/adc.pdf}\caption{Leituras do LDR e do potenciômetro de gás durante o ensaio.}\label{fig:adc}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{figuras/estados.pdf}\caption{Sequência temporal dos estados e pedidos manuais registrados no ensaio. O gás é representado pelo potenciômetro; o alarme corresponde ao comando do LED vermelho. Fonte: dados do ensaio.}\label{fig:estados}\end{figure}
+
+\begin{table}[H]\centering\caption{Sequência dos eventos registrados no CSV, com posição comandada da janela.}\label{tab:trans}\small
+\begin{tabularx}{\linewidth}{r Y l r}\toprule
+Tempo (s) & Evento e resultado & Janela & Ciclo ($\mu$s) \\\midrule
+0,000 & Primeiro registro preservado: iluminação OFF & Fechada & 1364 \\
+2,570 & Abrir pela IHM: autorizado & Aberta & 1707 \\
+3,850 & Fechar pela IHM: autorizado & Fechada & 1647 \\
+9,540 & Abrir pela IHM: autorizado & Aberta & 1737 \\
+14,385 & Obstáculo detectado & Aberta & 1346 \\
+15,605 & Fechar pela IHM: bloqueado por obstáculo & Aberta & 5074 \\
+17,950 & Fechar pela IHM: bloqueado por obstáculo & Aberta & 1491 \\
+18,620 & Obstáculo liberado & Aberta & 1432 \\
+20,995 & Fechar pela IHM: autorizado & Fechada & 1589 \\
+30,910 & Chuva ativa com a janela fechada & Fechada & 20151 \\
+33,525 & Fechar pela IHM durante a chuva: autorizado & Fechada & 25155 \\
+34,690 & Chuva desativada & Fechada & 1440 \\
+40,160 & Chuva ativa com a janela fechada & Fechada & 1440 \\
+41,380 & Abrir pela IHM durante a chuva: bloqueado & Fechada & 10096 \\
+42,855 & Chuva desativada & Fechada & 1349 \\
+50,330 & Abrir pela IHM: autorizado & Aberta & 2791 \\
+58,130--79,730 & LDR cruza o limite cinco vezes: iluminação ON/OFF & Aberta & $\leq$1451 \\
+81,660 & Chuva ativa, obstáculo ainda em confirmação: fechamento suspenso & Aberta & 10105 \\
+81,680 & Obstáculo detectado com chuva: fechamento suspenso & Aberta & 30197 \\
+82,755 & Fechar pela IHM: bloqueado por obstáculo & Aberta & 1444 \\
+83,355 & Obstáculo liberado com chuva: fechamento automático & Fechada & 1505 \\
+83,400 & Chuva desativada & Fechada & 1366 \\
+83,900 & LDR acima do limite: iluminação OFF & Fechada & 1348 \\
+99,700 & Gás elevado: abertura automática e alarme ON & Aberta & 1446 \\
+102,400 & Gás normalizado: alarme OFF e retorno à posição anterior & Fechada & 1453 \\
+105,100--117,400 & LDR cruza o limite seis vezes: iluminação ON/OFF & Fechada & $\leq$1440 \\\bottomrule\end{tabularx}\end{table}
+
+\subsubsection{Teste 1: comandos manuais e proteção contra obstáculos}
+Aos 2,570 s, foi solicitada a abertura pela IHM, que foi autorizada. Aos 3,850 s, o fechamento foi autorizado e, aos 9,540 s, uma nova abertura foi autorizada. Aos 14,385 s, com a janela aberta, o botão que representa o sensor de obstáculo foi pressionado. A posição comandada permaneceu aberta. Com esse botão ativo, foram solicitados dois fechamentos pela IHM, aos 15,605 s e aos 17,950 s. Os dois pedidos foram bloqueados e a janela continuou aberta. A Figura~\ref{fig:ihm1} apresenta as telas de janela fechada, abertura autorizada e bloqueio de fechamento por obstáculo.
+\begin{figure}[H]\centering
+\includegraphics[width=.32\linewidth]{figuras/foto07.jpg}\hfill
+\includegraphics[width=.32\linewidth]{figuras/foto08.jpg}\hfill
+\includegraphics[width=.32\linewidth]{figuras/foto09.jpg}
+\caption{Da esquerda para a direita: janela fechada, abertura manual autorizada e fechamento bloqueado por obstáculo. Fonte: acervo do grupo.}\label{fig:ihm1}\end{figure}
+
+O obstáculo foi liberado aos 18,620 s, sem alterar a posição comandada da janela, pois os pedidos bloqueados não são memorizados. Uma nova solicitação de fechamento foi autorizada aos 20,995 s. O bloqueio observado demonstra que a decisão de proteção prevalece sobre o pedido de fechamento do usuário. A Figura~\ref{fig:teste_liberacao} ilustra a passagem livre e o fechamento posteriormente autorizado.
+\begin{figure}[H]\centering
+\includegraphics[width=.32\linewidth]{figuras/foto12.jpg}\hspace{.07\linewidth}\includegraphics[width=.32\linewidth]{figuras/foto13.jpg}
+\caption{Liberação do obstáculo e fechamento manual autorizado. Fonte: acervo do grupo.}\label{fig:teste_liberacao}\end{figure}
+
+\subsubsection{Teste 2: chuva com a janela fechada}
+O botão de chuva foi pressionado duas vezes com a janela fechada, entre 30,910 s e 34,690 s e entre 40,160 s e 42,855 s. Nas duas ocasiões a janela permaneceu fechada. Durante a primeira, um pedido de fechamento aos 33,525 s foi autorizado, pois coincide com a ação da chuva. Durante a segunda, um pedido de abertura aos 41,380 s foi bloqueado pela chuva. Depois de a chuva ser desativada, a abertura manual aos 50,330 s foi autorizada.
+
+\subsubsection{Teste 3: iluminação automática}
+A luz incidente sobre o LDR foi variada durante o ensaio; o CSV registra apenas a leitura do sensor, e não a forma como a luz foi alterada. No início dos registros preservados, a leitura era 2032 e o LED amarelo estava desligado. Aos 58,130 s, a leitura caiu para 1737, abaixo do limite de 1800, e a iluminação foi ligada. Entre 58,130 s e 83,900 s, e novamente entre 105,100 s e 117,400 s, a leitura cruzou o limite várias vezes; no total, a iluminação foi ligada seis vezes e desligada seis vezes, sempre de acordo com o limite. O menor valor do LDR foi 1193, aos 105,700 s, e o maior foi 2049. Em ambiente claro, as leituras ficaram próximas de 2000, isto é, cerca de 200 contagens acima do limite.
+
+A fotografia da montagem na Figura~\ref{fig:teste_luz_foto} ilustra o LED amarelo ligado.
+\begin{figure}[H]\centering
+\includegraphics[width=.43\linewidth]{figuras/foto02.jpg}
+\caption{Montagem com o LED amarelo acionado. Fonte: acervo do grupo.}\label{fig:teste_luz_foto}\end{figure}
+
+\subsubsection{Teste 4: chuva e obstáculo simultâneos}
+Com a janela aberta, os botões de chuva e de obstáculo foram pressionados praticamente ao mesmo tempo. Aos 81,660 s, a chuva foi confirmada enquanto o botão de obstáculo ainda estava no período de confirmação de 20 ms; a tarefa Janela leu o botão diretamente e suspendeu o fechamento. Aos 81,680 s, o obstáculo foi confirmado e a janela continuou aberta. Um pedido de fechamento aos 82,755 s foi bloqueado pelo obstáculo. Aos 83,355 s, o obstáculo foi liberado com a chuva ainda ativa, e o controlador comandou o fechamento automático. A chuva foi desativada 45 ms depois, aos 83,400 s, e a janela permaneceu fechada. O resultado confirma a ordem de decisão: o obstáculo impede o fechamento por chuva enquanto estiver presente. Como a chuva permaneceu ativa por apenas 45 ms após a liberação, o registro demonstra a decisão do controlador, mas não o tempo de movimento do servo.
+
+\subsubsection{Teste 5: abertura por gás e normalização}
+Com a janela fechada desde o teste anterior, o potenciômetro foi girado para simular o aumento da concentração de gás. Aos 99,700 s, a leitura atingiu 2062 e ultrapassou o limite de 2048. O controlador acionou o alarme (LED vermelho) e comandou a abertura automática da janela. O maior valor registrado no potenciômetro foi 2111, aos 100,200 s. Aos 102,400 s, a leitura caiu para 2005; o alarme foi desligado e a janela voltou a ser comandada fechada, que era a sua posição antes do alarme. O alarme permaneceu ativo durante 27 ciclos. Depois disso, a leitura do potenciômetro ficou próxima de 1904 até o final do ensaio. A Figura~\ref{fig:teste_chuva_gas} apresenta telas de chuva e gás e a fotografia do alarme acionado.
+\begin{figure}[H]\centering
+\includegraphics[width=.32\linewidth]{figuras/foto14.jpg}\hfill
+\includegraphics[width=.32\linewidth]{figuras/foto15.jpg}\hfill
+\includegraphics[width=.32\linewidth]{figuras/foto05.jpg}
+\caption{Fechamento por chuva, abertura por gás na IHM e LED vermelho acionado na montagem. Fonte: acervo do grupo.}\label{fig:teste_chuva_gas}\end{figure}
+
+Os horários exibidos no celular não foram sincronizados com o tempo de execução do ESP32; por isso, os instantes da análise são os registrados no CSV. Não houve condição simultânea de chuva e gás nesta coleta.
+
+No total, foram registrados dez pedidos manuais: seis autorizados (três aberturas e três fechamentos, um deles durante a chuva) e quatro bloqueados (três fechamentos bloqueados pelo obstáculo e uma abertura bloqueada pela chuva). A posição comandada da janela mudou oito vezes: quatro aberturas (três manuais e uma por gás) e quatro fechamentos (dois manuais, um por chuva após a liberação do obstáculo e um pelo retorno após a normalização do gás). O obstáculo esteve ativo durante 61 ciclos, a chuva durante 86 ciclos, os dois juntos durante 17 ciclos e o alarme de gás durante 27 ciclos. A Tabela~\ref{tab:validacao} resume as condições avaliadas na coleta.
+\begin{table}[H]\centering\caption{Verificação das funções do protótipo.}\label{tab:validacao}\small
+\begin{tabularx}{\linewidth}{p{4.3cm}YY}\toprule
+Condição & Resultado esperado & Registro obtido \\\midrule
+LDR abaixo do limite & Iluminação ligada & Observado (6 vezes) \\
+LDR acima do limite & Iluminação desligada & Observado (6 vezes) \\
+Comando manual livre & Abrir ou fechar & Cinco pedidos autorizados \\
+Obstáculo e pedido de fechamento & Bloquear fechamento & Três pedidos bloqueados \\
+Obstáculo com janela aberta & Manter aberta & Observado (2 vezes) \\
+Obstáculo com janela fechada & Não abrir & Não registrado no ensaio \\
+Chuva com janela fechada & Manter fechada e bloquear abertura manual & Observado; uma abertura bloqueada \\
+Chuva com janela aberta, sem obstáculo & Fechar janela & Não registrado isoladamente \\
+Obstáculo e chuva juntos & Impedir fechamento até a liberação do obstáculo & Observado; fechamento após a liberação \\
+Gás elevado & Abrir e ligar alarme & Observado \\
+Normalização de gás & Desligar alarme e voltar à posição anterior & Observado (voltou a fechada) \\
+Gás e chuva juntos & Priorizar abertura & Não registrado no ensaio \\
+Pedido manual durante o gás & Manter aberta e aplicar o pedido após a normalização & Não registrado no ensaio \\\bottomrule\end{tabularx}\end{table}
+
+\subsection{Tempos de processamento}
+A mediana do processamento completo foi de 1,352 ms e a média foi de 1,460 ms. O menor valor registrado foi de 1,346 ms e o maior foi de 30,197 ms. A Tabela~\ref{tab:tempos} apresenta os tempos das etapas de decisão e de acionamento, além do tempo total.
+\begin{table}[!htbp]\centering\caption{Tempos registrados em 1.200 ciclos, em milissegundos.}\label{tab:tempos}\small
+\begin{tabular}{lrrr}\toprule
+Etapa & Mínimo & Média & Máximo \\\midrule
+Início até decisão & 1,333 & 1,361 & 2,519 \\
+Decisão até comando das saídas & 0,012 & 0,099 & 28,861 \\
+Processamento completo & 1,346 & 1,460 & 30,197 \\\bottomrule\end{tabular}\end{table}
+
+Na maior parte dos ciclos, o tempo está concentrado na etapa que vai do início até a decisão, que inclui as leituras analógicas e a passagem pelas tarefas. A Figura~\ref{fig:lat} apresenta o tempo total ao longo da coleta, em escala logarítmica.
+\begin{figure}[!htbp]\centering\includegraphics[width=.96\linewidth]{figuras/latencia.pdf}\caption{Tempo de processamento de cada ciclo. Os círculos destacam os ciclos que ultrapassaram o prazo de 20 ms.}\label{fig:lat}\end{figure}
+
+Três dos 1.200 ciclos (0,25\%) ultrapassaram o prazo de 20 ms: aos 30,910 s (20,151 ms, início da chuva), aos 33,525 s (25,155 ms, pedido de fechamento durante a chuva) e aos 81,680 s (30,197 ms, detecção do obstáculo com chuva). Outros quatro ciclos ficaram acima de 2 ms sem violar o prazo, com valores entre 2,791 e 10,105 ms. Os sete ciclos acima de 2 ms correspondem a publicações antecipadas, provocadas por mudança de botão ou pedido da IHM, e o tempo excedente ocorreu na etapa entre a decisão e o comando das saídas; a etapa até a decisão não passou de 2,519 ms. Sem esses sete ciclos, a média seria de 1,381 ms e o máximo de 1,737 ms. A causa desses atrasos não foi identificada com os dados registrados. Como a escrita do PWM ocorre em todos os ciclos e foi rápida nos demais 1.193, ela isoladamente não explica os atrasos. Uma hipótese a investigar é a interferência de outras atividades executadas no mesmo núcleo, como o servidor web e a saída serial do laço do Arduino.
+
+A Tabela~\ref{tab:protecao} compara os tempos de processamento nas condições observadas. As medianas ficaram próximas de 1,35 ms em todas elas; as médias das condições com chuva são elevadas pelos ciclos isolados descritos acima.
+\begin{table}[!htbp]\centering\caption{Tempo de processamento por condição registrada (ms).}\label{tab:protecao}\small
+\begin{tabular}{lrrrrr}\toprule
+Condição & Ciclos & Mediana & Média & Máximo & Violações \\\midrule
+Sem condição ativa & 1.043 & 1,352 & 1,383 & 2,791 & 0 \\
+Obstáculo & 44 & 1,349 & 1,464 & 5,074 & 0 \\
+Chuva & 69 & 1,364 & 2,252 & 25,155 & 2 \\
+Obstáculo e chuva & 17 & 1,366 & 3,084 & 30,197 & 1 \\
+Gás & 27 & 1,350 & 1,379 & 1,449 & 0 \\\bottomrule\end{tabular}\end{table}
+
+\subsection{Discussão}
+Os resultados mostram a aplicação dos conceitos estudados na disciplina: tarefas com responsabilidades distintas, prioridades, comunicação por filas e medição de tempos. A tarefa de aquisição envia as informações para as tarefas seguintes, que verificam os estados e encaminham a decisão. A separação entre prioridade e regra de movimento permitiu impedir fechamentos solicitados pelo usuário ou pela chuva enquanto havia obstáculo, bloquear a abertura manual durante a chuva e restaurar a posição da janela após o alarme de gás.
+
+A migração para o ESP32 foi importante para viabilizar a montagem final. O uso de uma única placa facilitou a leitura dos sensores e o acionamento dos componentes, além de eliminar a comunicação serial entre os microcontroladores. A utilização de um LDR e dos componentes que simulam gás, chuva e obstáculos permitiu realizar os testes de maneira simples, sem a necessidade de adquirir sensores adicionais.
+
+Quanto ao tempo, o processamento típico ficou bem abaixo do prazo, mas houve três violações em eventos de botão e de pedido manual. Esse resultado mostra a importância de registrar o pior caso, e não apenas a média: a média de 1,460 ms não revela que alguns eventos, justamente os de proteção, levaram mais de 20 ms. Foi realizado um ensaio contínuo, e os 112 registros iniciais foram perdidos por sobrescrita. Ainda seria necessário repetir os testes, identificar a causa dos atrasos e avaliar gás e chuva simultâneos, obstáculo com a janela fechada, chuva com a janela aberta sem obstáculo e pedidos manuais durante o alarme de gás. A coleta também não mediu a variação dos instantes de ativação das tarefas (jitter).
+
+\subsection{Sequência das atividades e disponibilização}
+O cronograma da proposta inicial está reproduzido de forma resumida na Tabela~\ref{tab:cronograma}. Ele representa o planejamento, e não a confirmação da execução de todas as etapas nessas datas. Durante o desenvolvimento foram necessárias revisões do projeto do Galileo, mudanças na montagem e a migração para o ESP32. Os ajustes finais do servo e a coleta de dados apresentada correspondem a 13 de dezembro de 2026.
+\begin{table}[!htbp]\centering\caption{Cronograma previsto na proposta inicial.}\label{tab:cronograma}\small
+\begin{tabularx}{\linewidth}{p{2.3cm}YY}\toprule
+Período (2026) & Atividades previstas & Entrega prevista \\\midrule
+Até 02/11 & Tema, proposta e validação inicial do FreeRTOS & Proposta no Moodle \\
+03/11--09/11 & Comentários, componentes e tarefas iniciais & Trabalho parcial \\
+10/11--23/11 & Janela, proteção, energia e UART & Protótipo parcial \\
+24/11--30/11 & Gateway, segurança patrimonial e integração & Sistema integrado \\
+01/12--07/12 & Ensaios, registros, análise e vídeo & Resultados e vídeo \\
+08/12--11/12 & Redação final no modelo SBC & Artigo no Moodle \\
+12/12--14/12 & Preparação e ensaio da apresentação & Apresentação do protótipo \\\bottomrule\end{tabularx}\end{table}
+
+O código, a documentação e o vídeo demonstrativo complementam a apresentação do trabalho.
+
+Repositório GitHub: \linkGithub.\\
+Vídeo demonstrativo: \linkVideo.
+
+\section{Conclusão}
+O trabalho desenvolveu uma maquete para controle de janela e iluminação automática com ESP32 e FreeRTOS. Durante o desenvolvimento, foram realizadas diferentes tentativas de implementação com o Galileo Gen 2, até que o grupo optou pela utilização do ESP32 como controlador único. Essa mudança permitiu simplificar a montagem e manter os conteúdos estudados na disciplina de Programação de Sistemas de Tempo Real. Na etapa final, a mudança do pino e dos pulsos do servo e a reescrita do PWM a cada evento permitiram colocar o servo em funcionamento.
+
+O protótipo foi organizado em seis tarefas, com diferentes prioridades e comunicação por filas. A iluminação foi controlada pela leitura do LDR. O potenciômetro e os botões permitiram simular as condições de gás, chuva e obstáculo. A interface web possibilitou solicitar movimentos da janela, acompanhar os estados e exportar os dados de execução. Durante a coleta, foram registrados aberturas e fechamentos manuais, três fechamentos bloqueados pelo obstáculo, uma abertura bloqueada pela chuva, o fechamento por chuva suspenso até a liberação do obstáculo e a abertura com alarme por gás seguida do retorno à posição anterior. A iluminação também respondeu à variação do LDR.
+
+Os 1.200 ciclos registrados apresentaram mediana de 1,352 ms e média de 1,460 ms no tempo de processamento. Três ciclos, ligados a eventos de chuva, obstáculo e pedido manual, ultrapassaram o prazo de 20 ms, com máximo de 30,197 ms, e a causa não foi identificada. Os resultados permitiram relacionar a implementação prática aos conceitos de tarefas, prioridades, filas e prazos trabalhados em sala de aula, inclusive a necessidade de analisar o pior caso.
+
+Como trabalhos futuros, pretende-se investigar e eliminar os atrasos que causaram as violações de prazo, substituir os componentes de simulação por sensores específicos de gás, chuva e obstáculos, realizar novos testes com as condições simultâneas não registradas e medir separadamente o tempo de movimento da janela. Também é possível ampliar o número de ensaios e a capacidade do histórico, para que nenhum registro seja perdido.
+
+\bibliographystyle{sbc}
+\bibliography{referencias}
+\end{document}
