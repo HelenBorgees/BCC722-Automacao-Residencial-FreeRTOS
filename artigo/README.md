@@ -1,8 +1,8 @@
 # Artigo do Grupo 3
 
-[PDF compilado](relatorio/relatorio.pdf) · [Fonte LaTeX](relatorio/relatorio.tex) · [CSV](../experimentos/dados_brutos/janela_esp32.csv)
+[PDF compilado](relatorio/relatorio.pdf) · [Fonte LaTeX](relatorio/relatorio.tex) · [CSV](../experimentos/dados_brutos/janela_esp32.csv) · [Vídeo demonstrativo](https://youtu.be/yvxZmXqsNgU)
 
-A pasta `relatorio/` reúne o modelo SBC, os autores, a bibliografia, as fotos e os diagramas. A Figura 1 identifica o sinal do servo no GPIO25. As fotos ilustram a montagem anterior. A identificação contém o endereço público do repositório. O grupo ainda não informou uma URL pública do vídeo.
+A pasta `relatorio/` reúne o modelo SBC, os autores, a bibliografia, as fotos e os diagramas. A Figura 1 identifica o sinal do servo no GPIO25. As fotos ilustram a montagem anterior. A identificação contém o endereço público do repositório.
 
 ## Compilar
 

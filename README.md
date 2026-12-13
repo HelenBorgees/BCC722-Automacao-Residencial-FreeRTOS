@@ -107,4 +107,4 @@ Falta avaliar gás e chuva simultâneos, obstáculo com a janela fechada, pedido
 
 ## Artigo e vídeo
 
-[Relatório em PDF](artigo/relatorio/relatorio.pdf) · [Fontes e reprodução](artigo/README.md). O vídeo ainda não tem link público informado.
+[Relatório em PDF](artigo/relatorio/relatorio.pdf) · [Fontes e reprodução](artigo/README.md) · [Vídeo demonstrativo](https://youtu.be/yvxZmXqsNgU)
