@@ -7,7 +7,7 @@ from statistics import mean, median
 
 BASE = Path(__file__).resolve().parent
 ORIGINAL = BASE / "dados_brutos" / "janela_esp32.csv"
-SHA = "eab4fa9f8e2ad92fac719dbe87727fcbd473df62c1163f7bc877310e9c28c45e"
+SHA = "41de3e2fcab262340d9ed9a08112dd3f6d0cf416f36de3a3ee1cff46dcd3c3f8"
 
 
 def ler(arquivo):
@@ -38,13 +38,22 @@ def grafico(linhas, tempos, destino):
         svg.append(f'<text x="{a}" y="{b}" fill="{cor}" font-size="{tamanho}">{valor}</text>')
 
     texto(36, 40, "Tempo de processamento e estados do controlador", 24)
-    texto(36, 70, f"{len(linhas)} ciclos   /   Do início da aquisição ADC à tentativa de atuação   /   Tempo relativo ao primeiro registro", 15)
+    texto(36, 70, f"{len(linhas)} ciclos   /   Do início da aquisição ADC à tentativa de atuação   /   Tempo desde o primeiro registro preservado (s)", 15)
     for k in range(5):
         y = 288 - k * 45
         texto(40, y + 5, f"{limite*k/4:.0f} µs", 14)
         svg.append(f'<path d="M144 {y}h944" stroke="#d6dfe0"/>')
     pontos = " ".join(f"{xx:.2f},{288-180*v/limite:.2f}" for xx, v in zip(x, tempos))
     svg.append(f'<polyline points="{pontos}" fill="none" stroke="#116d76" stroke-width="1.6"/>')
+    prazo = int(linhas[0]["prazo_us"])
+    if prazo <= limite and all(int(r["prazo_us"]) == prazo for r in linhas):
+        y = 288 - 180 * prazo / limite
+        svg.append(f'<path d="M144 {y}h944" stroke="#ac2940" stroke-dasharray="6 4"/>')
+        texto(954, y - 6, f"Prazo {prazo / 1000:g} ms", 14, "#ac2940")
+    for xx, valor, r in zip(x, tempos, linhas):
+        if int(r["violou"]):
+            y = 288 - 180 * valor / limite
+            svg.append(f'<circle cx="{xx:.2f}" cy="{y:.2f}" r="4" fill="#ac2940"><title>Evento {int(r["evento"])}: {valor} µs</title></circle>')
     for k, (nome, bit, cor) in enumerate([("Obstáculo", 8, "#986021"), ("Chuva", 16, "#1367a4"),
                                          ("Alarme", 4, "#bd3545"), ("Aberta", 1, "#08745d"),
                                          ("Iluminação", 2, "#d89b12")]):
@@ -72,7 +81,13 @@ def main():
     print(f"Ciclos {len(rows)} | mínimo {min(valores)} | média {mean(valores):.2f} | mediana {median(valores)} | máximo {max(valores)} µs")
     print("Violações", sum(int(r["violou"]) for r in rows))
     print("Descartados", rows[-1]["descartados"], "| Sobrescritos", rows[-1]["sobrescritos"])
+    print("Intervalo preservado (ms)", int(rows[-1]["esp_ms"]) - int(rows[0]["esp_ms"]))
+    for resultado in ("autorizado", "bloqueado"):
+        print(resultado, sum(r["resultado"] == resultado for r in rows))
     for r in rows:
+        if int(r["violou"]):
+            print("Prazo excedido", r["evento"], "t (ms)", int(r["esp_ms"]) - int(rows[0]["esp_ms"]),
+                  "total (µs)", r["inicio_saida_us"], "decisão até saída (µs)", r["decisao_saida_us"])
         if r["pedido"] != "nenhum" or r["evento_obstaculo"] or r["evento_chuva"]:
             print(r["evento"], r["pedido"], r["resultado"], r["protecao"],
                   r["evento_obstaculo"], r["evento_chuva"], r["posicao_comandada"])
