@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 386" role="img" aria-labelledby="title desc" font-family="system-ui,sans-serif">
+<title id="title">Arquitetura local de automação residencial</title>
+<desc id="desc">A ESP32 recebe quatro entradas e envia os resultados do controle ao servo e aos três LEDs. O registro usa uma fila separada e o servidor atende a IHM por Wi-Fi.</desc>
+<defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto-start-reverse"><path d="M0 0L6 3L0 6Z" fill="#387c7b"/></marker></defs>
+<rect width="1040" height="386" rx="18" fill="#edf4f3"/>
+<rect x="293" y="20" width="454" height="346" rx="16" fill="#14383d"/>
+<g fill="white" font-size="17"><text x="318" y="54" font-weight="700">ESP32   /   FreeRTOS</text><text x="318" y="94">Sensores → Gás → Antiesmagamento</text><text x="318" y="130">Iluminação → Decisão da janela</text><path d="M318 153H722M318 233H722" stroke="#70989a"/><text x="318" y="189">Registro em fila separada</text><text x="318" y="214" fill="#aee2d7">Até 1.200 ciclos em RAM</text><text x="318" y="271">Servidor HTTP e ponto de acesso</text><text x="318" y="303" fill="#aee2d7">Controle, diagnóstico e histórico</text><text x="318" y="332" fill="#aee2d7">Exportação CSV</text></g>
+<g fill="#fff"><rect x="18" y="43" width="225" height="189" rx="12"/><rect x="796" y="43" width="226" height="189" rx="12"/><rect x="796" y="262" width="226" height="93" rx="12"/></g>
+<g fill="#17383d" font-size="16"><g font-weight="bold" fill="#116b65"><text x="36" y="74">ENTRADAS</text><text x="815" y="74">SAÍDAS</text><text x="815" y="292">IHM WEB</text></g>
+<text x="36" y="108">34   ·   LDR</text><text x="36" y="140">32   ·   Potenciômetro</text><text x="36" y="172">26   ·   Obstáculo</text><text x="36" y="204">27   ·   Chuva</text>
+<text x="815" y="108">19   ·   Servo SG90</text><text x="815" y="140">18   ·   Luz</text><text x="815" y="172">21   ·   Abertura</text><text x="815" y="204">23   ·   Alarme</text><text x="815" y="322">Navegador via Wi-Fi</text></g>
+<g stroke="#387c7b" stroke-width="3" marker-end="url(#a)"><path d="M243 105H290"/><path d="M747 124H793"/><path d="M750 304H793" marker-start="url(#a)"/></g></svg>
