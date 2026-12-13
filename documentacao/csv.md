@@ -1,7 +1,5 @@
 # Dicionário do CSV de bancada
 
-
-
 Esquema extraído de csv(). O separador é ponto e vírgula, o terminador é CRLF, a primeira linha é o cabeçalho e cada linha seguinte representa um ciclo retido. Campos numéricos são decimais. Esta lista descreve o contrato do firmware.
 
 | Nº | Coluna | Definição |
@@ -36,4 +34,3 @@ Esquema extraído de csv(). O separador é ponto e vírgula, o terminador é CRL
 | 28 | gas_max | Maior conversão do bloco de gás, vazio se inválida. |
 | 29 | chuva_ativa | 1 se o bit 16 está ativo, 0 se o botão está solto. |
 | 30 | evento_chuva | INICIO quando o bit 16 é ativado, FIM quando desativado. Vazio sem transição ou sem estado anterior. |
-

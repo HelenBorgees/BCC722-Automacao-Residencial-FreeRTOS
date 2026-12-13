@@ -1,6 +1,5 @@
 # Ligações da bancada
 
-
 As conexões abaixo combinam a configuração do código com a montagem informada. Valores de resistores, polaridade efetiva do LDR, alimentação e curso não foram medidos nesta documentação.
 
 | GPIO | Componente | Ligação e interpretação |
@@ -15,6 +14,5 @@ As conexões abaixo combinam a configuração do código com a montagem informad
 | 19 | SG90 | Sinal PWM, alimentação externa de 5 V informada, GND da fonte comum ao da placa. O software não lê ângulo, torque ou fim de curso. |
 
 GPIO16 e 17 deixaram de transportar comandos. GPIO25 e 35 não são usados pela aplicação. A comunicação USB a 115200 serve ao monitor. O protótipo usa botões para representar eventos físicos. Um contato aberto ou desconectado pode parecer passagem livre ou ausência de chuva.
-
 
 [Diagrama de blocos](diagramas/arquitetura.svg) · [Fotos](fotos/)
