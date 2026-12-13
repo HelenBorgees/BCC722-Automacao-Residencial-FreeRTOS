@@ -13,6 +13,6 @@ As conexões abaixo combinam a configuração do código com a montagem informad
 | 23 | LED vermelho | Mesma ligação, resistor individual. HIGH representa gás acima do limiar. |
 | 25 | SG90 | PWM de 50 Hz com 1000 µs para fechar e 2000 µs para abrir, alimentação externa de 5 V informada, GND da fonte comum ao da placa. O software não lê ângulo, torque ou fim de curso. |
 
-GPIO16 e 17 deixaram de transportar comandos. GPIO19 e 35 não são usados pela aplicação. A comunicação USB a 115200 serve ao monitor. O protótipo usa botões para representar eventos físicos. Um contato aberto ou desconectado pode parecer passagem livre ou ausência de chuva.
+O monitor serial usa a conexão USB a 115200 bit/s. O servo recebe o sinal apenas pelo GPIO25. O protótipo usa botões para representar eventos físicos. Um contato aberto ou desconectado pode parecer passagem livre ou ausência de chuva.
 
 [Diagrama de blocos](diagramas/arquitetura.svg) · [Fotos](fotos/)

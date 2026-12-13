@@ -1,6 +1,6 @@
 # Ensaio de 13 de dezembro de 2026
 
-O grupo iniciou o histórico pela IHM, aplicou estímulos físicos e pedidos manuais, encerrou a coleta e exportou o [CSV](../experimentos/dados_brutos/janela_esp32.csv). O arquivo tem 30 colunas e SHA-256 `41de3e2fcab262340d9ed9a08112dd3f6d0cf416f36de3a3ee1cff46dcd3c3f8`. O [ensaio anterior](../experimentos/dados_brutos/anterior/janela_esp32_2026-12-12.csv) usava GPIO19 e pulsos de 600/2400 µs, sem movimento confirmado.
+O grupo iniciou o histórico pela IHM, aplicou estímulos físicos e pedidos manuais, encerrou a coleta e exportou o [CSV](../experimentos/dados_brutos/janela_esp32.csv). O arquivo tem 30 colunas e SHA-256 `41de3e2fcab262340d9ed9a08112dd3f6d0cf416f36de3a3ee1cff46dcd3c3f8`. O [ensaio anterior](../experimentos/dados_brutos/anterior/janela_esp32_2026-12-12.csv) foi arquivado separadamente. A [evolução da montagem](evolucao.md) descreve as mudanças no servo.
 
 O ensaio 1 gravou 1.312 ciclos. O buffer sobrescreveu os 112 primeiros e a fila não registrou descarte. Restaram 1.200 eventos consecutivos de 513 a 1712, entre 51.129 e 170.129 ms da placa. Os tempos relativos usam o primeiro registro preservado como origem. Os resultados abaixo abrangem apenas os 119,000 s preservados.
 
